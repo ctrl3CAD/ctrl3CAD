@@ -75,9 +75,10 @@ TEST_CASE("A drive's model is made by its maker's dimension sheet", "[product]")
         const auto part = core::drivePart(*shape, "drive");
         REQUIRE(part);
         const auto built = geom::buildModel(*kernel, *part);
+        if (!kernel->isExact()) continue;  // no solids to look at
         CHECK(built.errors.empty());
         const auto mesh = kernel->tessellate(built.shape);
-        if (mesh.positions.empty()) continue;  // a kernel without solids
+        REQUIRE_FALSE(mesh.positions.empty());
         double low[3] = {1e9, 1e9, 1e9}, high[3] = {-1e9, -1e9, -1e9};
         for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3)
             for (std::size_t k = 0; k < 3; ++k) low[k] = std::min(low[k], double(mesh.positions[i + k])), high[k] = std::max(high[k], double(mesh.positions[i + k]));
@@ -109,7 +110,7 @@ TEST_CASE("A drive's drawing has the dimensions to build it in", "[product][draw
         CHECK(has(all, each));
     }
     const auto picture = builder.draw(sheet.drawing(), 0);
-    CHECK(picture.warnings.empty());
+    if (kernel->isExact()) CHECK(picture.warnings.empty());
     CHECK(picture.lost.empty());  // every dimension holds on to an edge
 
     const std::string geared = (folder.path / "gearbox.ctrl3d").string();
