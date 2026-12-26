@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <utility>
 
 #include "ctrl3d/core/Toolbox.h"
 
@@ -10,6 +12,34 @@ namespace ctrl3d::core {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kGravity = 9.80665;
+
+std::vector<DriveChoice> shortened(std::vector<DriveChoice> choices) {
+    // The smallest motor that does it first; of one motor, direct before
+    // geared and then the ratio that loads it least.
+    std::stable_sort(choices.begin(), choices.end(), [](const DriveChoice& a, const DriveChoice& b) {
+        if (a.available != b.available) {
+            return a.available < b.available;
+        }
+        if (a.gearbox.empty() != b.gearbox.empty()) {
+            return a.gearbox.empty();
+        }
+        return a.used < b.used;
+    });
+    // Of one motor the direct drive and its two best ratios are enough to choose from.
+    std::vector<DriveChoice> shortList;
+    std::string motor;
+    int geared = 0;
+    for (DriveChoice& choice : choices) {
+        if (choice.motor != motor) {
+            motor = choice.motor;
+            geared = 0;
+        }
+        if (choice.gearbox.empty() || geared++ < 2) {
+            shortList.push_back(std::move(choice));
+        }
+    }
+    return shortList;
+}
 }  // namespace
 
 DriveNeed driveNeed(const DriveLoad& load) {
@@ -116,31 +146,56 @@ std::vector<DriveChoice> driveChoices(const DriveNeed& need, double safety) {
             choices.push_back(std::move(choice));
         }
     }
-    // The smallest motor that does it first; of one motor, direct before
-    // geared and then the ratio that loads it least.
-    std::stable_sort(choices.begin(), choices.end(), [](const DriveChoice& a, const DriveChoice& b) {
-        if (a.available != b.available) {
-            return a.available < b.available;
-        }
-        if (a.gearbox.empty() != b.gearbox.empty()) {
-            return a.gearbox.empty();
-        }
-        return a.used < b.used;
-    });
-    // Of one motor the direct drive and its two best ratios are enough to choose from.
-    std::vector<DriveChoice> shortList;
-    std::string motor;
-    int geared = 0;
-    for (DriveChoice& choice : choices) {
-        if (choice.motor != motor) {
-            motor = choice.motor;
-            geared = 0;
-        }
-        if (choice.gearbox.empty() || geared++ < 2) {
-            shortList.push_back(std::move(choice));
+    return shortened(std::move(choices));
+}
+
+std::vector<DriveChoice> driveChoices(const DriveNeed& need, const DriveCatalogue& catalogue, double safety) {
+    std::vector<const CatalogueGearbox*> boxes = {nullptr};      // first: none
+    for (const CatalogueGearbox& each : catalogue.gearboxes) boxes.push_back(&each);
+    std::vector<DriveChoice> choices;
+    for (const CatalogueMotor& motor : catalogue.motors) {
+        const double always = motor.stepper ? motor.rated * 0.5 : motor.rated;
+        const double most = motor.stepper || motor.peak <= 0.0 ? always : motor.peak;
+        const double fastest = motor.stepper ? std::min(motor.speed > 0.0 ? motor.speed : 600.0, 600.0) : motor.speed;
+        for (const CatalogueGearbox* box : boxes) {
+            const double ratio = box != nullptr ? box->ratio : 1.0, efficiency = box != nullptr ? box->efficiency : 1.0;
+            const double speed = need.speed * ratio;
+            if (speed > fastest * 1.0001 || always <= 0.0) continue;
+            if (box != nullptr) {
+                if (box->speed > 0.0 && speed > box->speed * 1.0001) continue;
+                if (need.steadyTorque * safety > box->torque || need.peakTorque * safety > std::max(box->peak, box->torque)) continue;
+            }
+            const double steady = need.steadyTorque / (ratio * efficiency);
+            const double peak = need.peakTorque / (ratio * efficiency) + (motor.inertia + (box != nullptr ? box->inertia : 0.0)) * need.acceleration * ratio;
+            if (steady * safety > always || peak * safety > most) continue;
+            DriveChoice one;
+            one.motor = motor.name, one.maker = motor.maker, one.ratio = ratio, one.motorSpeed = speed;
+            if (box != nullptr) one.gearbox = box->maker.empty() || box->maker == motor.maker ? box->name : box->maker + " " + box->name;
+            // By what it is loaded to the most.
+            const bool lasting = steady / always > peak / most;
+            one.motorTorque = lasting ? steady : peak, one.available = lasting ? always : most;
+            one.used = one.motorTorque / one.available;
+            one.inertiaRatio = motor.inertia > 0.0 ? need.inertia / (ratio * ratio) / motor.inertia : 0.0;
+            choices.push_back(std::move(one));
         }
     }
-    return shortList;
+    // By the motor's own size, not by which of its torques decides.
+    std::map<std::string, double> size;
+    for (const CatalogueMotor& motor : catalogue.motors) size[motor.name] = motor.rated * std::max(motor.speed, 1.0);
+    std::stable_sort(choices.begin(), choices.end(), [&](const DriveChoice& a, const DriveChoice& b) {
+        const double p = size[a.motor], q = size[b.motor];
+        if (p != q) return p < q;
+        if (a.motor != b.motor) return a.motor < b.motor;
+        if (a.gearbox.empty() != b.gearbox.empty()) return a.gearbox.empty();
+        return a.used < b.used;
+    });
+    std::vector<DriveChoice> kept;
+    int geared = 0;
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (i == 0 || choices[i].motor != choices[i - 1].motor) geared = 0;
+        if (choices[i].gearbox.empty() || geared++ < 2) kept.push_back(choices[i]);
+    }
+    return kept;
 }
 
 }  // namespace ctrl3d::core

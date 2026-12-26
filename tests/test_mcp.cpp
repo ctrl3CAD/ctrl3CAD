@@ -17,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ctrl3d/io/Packages.h"
 #include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/io/DocumentFile.h"
@@ -6098,6 +6099,54 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(bad["result"]["isError"].get<bool>());
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);
+}
+
+TEST_CASE("an agent can take motors from the library and size a drive with them", "[packages][drive]") {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "ctrl3d_mcp_library", from = root / "library", packages = root / "packages";
+    fs::remove_all(root);
+    const json package = {{"id", "motors"}, {"name", "Servo motors"}, {"category", "drives"}, {"kind", "drives"}, {"maker", "Maker"}, {"version", "1.0.0"}, {"summary", "two motors"}, {"licence", "CC0-1.0"},
+                          {"source", "https://example.org"}, {"facts", json::array({{{"name", "Rated torque"}, {"value", 1.0}, {"unit", "N·m"}}})}};
+    const std::string drives = R"({"maker":"Maker","source":"s","motors":[{"name":"M1","type":"servo","rated_torque":1.0,"peak_torque":4.0,"rated_speed":3000,"max_speed":5000,"inertia":0.0001}],
+        "gearboxes":[{"name":"G5","ratio":5,"torque":20,"peak_torque":40,"efficiency":0.98,"inertia":0.00001,"input_speed":4000}]})";
+    json listed = package;
+    fs::create_directories(from / "packages" / "drives" / "motors");
+    for (const auto& [name, bytes] : std::map<std::string, std::string>{{"package.json", package.dump()}, {"drives.json", drives}}) {
+        std::ofstream(from / "packages" / "drives" / "motors" / name, std::ios::binary) << bytes;
+        listed["files"].push_back({{"path", name}, {"size", bytes.size()}, {"sha256", ctrl3d::io::sha256(bytes)}});
+    }
+    std::ofstream(from / "index.json", std::ios::binary) << json{{"format", 1}, {"updated", "2026-12-26"}, {"packages", json::array({listed})}}.dump();
+
+    Server server;
+    const json load = {{"kind", "rotary"}, {"torque", 3.0}, {"inertia", 0.001}, {"speed", 300}};
+    const auto wrong = [&](const std::string& tool, const json& args) {
+        const json answer = rpc(server, "tools/call", {{"name", tool}, {"arguments", args}});
+        return answer.contains("error") || answer["result"].value("isError", false);
+    };
+    CHECK(wrong("drive_sizing", {{"load", load}, {"catalogue", true}, {"packages", packages.string()}}));
+    const json shown = call(server, "library", {{"from", from.string()}, {"packages", packages.string()}, {"words", "servo"}});
+    REQUIRE(shown["count"] == 1);
+    CHECK(shown["library"][0]["state"] == "available");
+    CHECK(shown["library"][0]["facts"]["Rated torque"] == 1.0);
+    CHECK(wrong("library", {{"from", from.string()}, {"packages", packages.string()}, {"install", {"nothing"}}}));
+    const json taken = call(server, "library", {{"from", from.string()}, {"packages", packages.string()}, {"install", {"motors"}}});
+    CHECK(taken["installed"][0] == "motors");
+    CHECK(taken["library"][0]["state"] == "installed");
+
+    const json sized = call(server, "drive_sizing", {{"load", load}, {"catalogue", true}, {"packages", packages.string()}});
+    CHECK(sized["need"]["steady_torque"] == 3.0);
+    REQUIRE(sized["count"] == 1);
+    CHECK(sized["choices"][0]["motor"] == "M1");
+    CHECK(sized["choices"][0]["gearbox"] == "G5");
+    CHECK(sized["choices"][0]["motor_speed"] == 1500.0);
+    CHECK(call(server, "drive_sizing", {{"load", load}})["count"].get<int>() > 0);
+
+    // A file changed on the way is not taken, and the package that was there stays.
+    std::ofstream(from / "packages" / "drives" / "motors" / "drives.json", std::ios::binary) << "{}";
+    fs::remove_all(packages / "drives" / "motors" / "drives.json");
+    CHECK(wrong("library", {{"from", from.string()}, {"packages", packages.string()}, {"install", {"motors"}}}));
+    CHECK(call(server, "library", {{"packages", packages.string()}, {"remove", {"motors"}}})["count"] == 0);
+    fs::remove_all(root);
 }
 
 TEST_CASE("an agent can design a steel hall, its parts and their NC files", "[hall]") {

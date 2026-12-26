@@ -1,6 +1,7 @@
 // Robots in the app: the library (the ROS-Industrial models compiled in, unpacked on first use),
 // a robot placed in the assembly, and the Robot window that moves it - axis by axis, or its tool to
 // a pose by inverse kinematics, jogged along X, Y, Z and turned about A, B, C.
+#include "LibraryWindow.h"
 #include "MainWindow.h"
 
 #include <QCheckBox>
@@ -38,6 +39,9 @@
 namespace rb = ctrl3d::core::robot;
 
 QString MainWindow::robotFolder(const QString& id) {
+    // One that was downloaded goes before the program's own.
+    const QString downloaded = LibraryWindow::folder() + QStringLiteral("/robots/") + id;
+    if (QFile::exists(downloaded + QStringLiteral("/robot.json"))) return downloaded;
     // Unpacked from the program's resources the first time, and again when they change.
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/robots/") + id;
     const QDir source(QStringLiteral(":/robots/") + id);

@@ -48,6 +48,30 @@ struct DriveChoice {
     double motorSpeed = 0.0;    // rpm
     double inertiaRatio = 0.0;  // load inertia at the motor : rotor inertia
     double used = 0.0;          // motorTorque : available, 0..1
+    std::string maker;          // of a motor out of a catalogue
+};
+
+// Motors and gearboxes with their makers' own values.
+struct CatalogueMotor {
+    std::string name, maker, source;
+    bool stepper = false;       // then 'rated' is its holding torque
+    double rated = 0.0, stall = 0.0, peak = 0.0;     // N·m; 0: not said
+    double speed = 0.0, fastest = 0.0;               // rpm, rated and the most
+    double inertia = 0.0;       // kg·m2
+    double mass = 0.0, current = 0.0;                // kg, A at standstill
+};
+struct CatalogueGearbox {
+    std::string name, maker, source;
+    double ratio = 1.0;
+    double torque = 0.0, peak = 0.0;                 // N·m at its output, always and while speeding up
+    double efficiency = 1.0;
+    double inertia = 0.0;       // kg·m2 at its input
+    double speed = 0.0, fastest = 0.0;               // rpm at its input, always and at most
+    double mass = 0.0;
+};
+struct DriveCatalogue {
+    std::vector<CatalogueMotor> motors;
+    std::vector<CatalogueGearbox> gearboxes;
 };
 
 // The choices that carry the load with 'safety' to spare (1.5: half as much
@@ -55,5 +79,8 @@ struct DriveChoice {
 // A servo motor is held to its rated torque and speed; a stepper motor to
 // half its holding torque and to 600 rpm, where its torque has fallen off.
 std::vector<DriveChoice> driveChoices(const DriveNeed& need, double safety = 1.5);
+// The same out of a catalogue: a servo motor gives its rated torque all the time and its peak torque
+// while speeding up, at its rated speed at most; a gearbox by its two torques and its speed.
+std::vector<DriveChoice> driveChoices(const DriveNeed& need, const DriveCatalogue& catalogue, double safety = 1.5);
 
 }  // namespace ctrl3d::core

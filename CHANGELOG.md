@@ -91,6 +91,8 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - ROS: import of URDF and xacro, export of a ROS 2 package, a live link over rosbridge.
 
 ### Library and render
+- Library to Download: robots, motors and gearboxes with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
+- Drive Sizing chooses from the downloaded motors and gearboxes.
 - My parts: parts and bodies of your own in the library, in categories.
 - Render with a choice of lights and backgrounds, a transparent one too, glass, and a better smoothing of the grain.
 

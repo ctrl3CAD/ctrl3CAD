@@ -52,7 +52,7 @@ Angles are A about Z, B about Y and C about X. The direction can be held whole, 
 
 A drive is a chain of elements: motor, couplings, gearboxes, screw, rack, belt, winder, cylinder, loads, brake. The program works out speeds, torques, forces, powers and losses on every shaft, checks the motor and gearbox, and draws a kinematic diagram with ISO 3952-1 symbols.
 
-- **Drive Sizing** starts from the load.
+- **Drive Sizing** starts from the load. It chooses from the makers' motors and gearboxes you have [downloaded](library.md#library-to-download), else from typical sizes.
 - **Motion Profile** sizes a drive in time: trapezoid or S-curve, inertia at the motor, peak and RMS torque, braking energy, and winders with growing diameter and tension taper, with graphs.
 
 ## Motion study and video
