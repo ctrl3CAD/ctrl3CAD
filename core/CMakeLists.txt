@@ -15,6 +15,7 @@ add_library(ctrl3d_core STATIC
   src/SheetMetal.cpp
   src/Weldment.cpp
   src/DriveSizing.cpp
+  src/DrivePart.cpp
   src/Toolbox.cpp
   src/SteelJoint.cpp
   src/SteelJointModel.cpp

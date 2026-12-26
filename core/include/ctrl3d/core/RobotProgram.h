@@ -351,13 +351,14 @@ struct Weave {
 void weavePath(std::vector<std::array<double, 3>>& positions, std::vector<std::array<double, 3>>& normals, const Weave& weave,
                std::vector<std::array<double, 3>>* tangents = nullptr);
 
-// The robot's reach in its base's XZ plane (A1 at 0, the wrist straight): the outer and inner
-// edges of where the flange (or the tool) can be, mm, as closed polylines.
+// The robot's reach in its base's XZ plane (A1 at 0, the wrist straight): the outer edge of where the
+// flange (or the tool) can be and the one of the largest space inside it that it cannot get to, mm, as
+// closed polylines. 'wrist': of the middle of the wrist, which is what makers' data sheets show.
 struct ReachEnvelope {
     std::vector<std::array<double, 2>> outer, inner;
     double reach = 0.0;  // the farthest from the first axis, mm
 };
-ReachEnvelope reachEnvelope(const RobotModel& robot, const Transform& tool = Transform{}, int steps = 90);
+ReachEnvelope reachEnvelope(const RobotModel& robot, const Transform& tool = Transform{}, int steps = 90, bool wrist = false);
 
 // Tool calibration, the 4-point way: the tool's tip touched to one fixed point from 4 or more
 // flange poses turned differently. Gives the tip on the flange (the TCP's X Y Z), the touched

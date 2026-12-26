@@ -44,6 +44,9 @@ std::string placedRobotText(const PlacedRobot& robot);
 std::optional<PlacedRobot> placedRobotFromText(const std::string& text);
 constexpr const char* kRobotProperty = "Robot ";
 std::vector<PlacedRobot> robotsOf(const core::Document& assembly);
+// A robot of the library by itself, as it is looked at: an assembly of its links, its base at the origin,
+// its flange before it at half its reach and looking down when it gets there.
+std::optional<core::Document> robotOnShow(const std::string& folder, std::string* error = nullptr);
 // The links a robot's joints do not place (a delta's rods, platform and flange): where they stand
 // in the assembly for its axes. None for a robot of joints only.
 std::vector<std::pair<core::ComponentId, core::Transform>> robotFreeLinks(const PlacedRobot& robot, const core::robot::RobotModel& model,

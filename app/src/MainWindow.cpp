@@ -2565,11 +2565,28 @@ void MainWindow::refreshPackages() {
 void MainWindow::showLibraryWindow() {
     QStringList own;
     for (const QString& id : QDir(QStringLiteral(":/robots")).entryList(QDir::Dirs)) own << id;
-    LibraryWindow window(LibraryWindow::folder(), own, this);
+    LibraryWindow window(LibraryWindow::folder(), own, m_settings, freshDrawing(QString()).sheets.front(), this);
     connect(&window, &LibraryWindow::changed, this, &MainWindow::refreshPackages);
     connect(&window, &LibraryWindow::place, &window, [this, &window](const QString& robot) {
         window.accept();
         placeRobot(robot);
+    });
+    connect(&window, &LibraryWindow::placePart, &window, [this, &window](const QString& file) {
+        window.accept();
+        // Kept by the assembly like the other parts of the library, not where it was looked at.
+        QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/toolbox");
+        if (!m_filePath.isEmpty()) folder = QFileInfo(m_filePath).dir().filePath(QStringLiteral("toolbox"));
+        QDir().mkpath(folder);
+        const QString target = folder + QLatin1Char('/') + QFileInfo(file).fileName();
+        if (!QFile::exists(target) && !QFile::copy(file, target)) {
+            QMessageBox::warning(this, tr("Library to Download"), tr("%1 could not be written.").arg(target));
+            return;
+        }
+        useOwnLibraryPart(target);
+    });
+    connect(&window, &LibraryWindow::open, &window, [this, &window](const QString& file) {
+        window.accept();
+        openFile(file);
     });
     window.exec();
 }

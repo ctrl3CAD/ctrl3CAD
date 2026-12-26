@@ -56,6 +56,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Geometric tolerances, datums, surface finish, welding symbols, weld beads, threads to ISO 6410, centre lines, hatching by material.
 - Parts lists of your own shape with sub-assemblies, balloons by themselves, tables, revision tables.
 - Title Block Editor, templates, layers, drawing by hand, and DXF and DWG files laid on a sheet.
+- Bodies that are only a mesh, robots among them, are drawn in views with their outlines and hidden lines.
 - Dimensions that lost their edge after a change of the model are found and put back.
 - Drawings of large assemblies: projections side by side and kept on the disk, a sheet that zooms at once.
 - Greek letters are written properly in PDF; texts on the screen keep their width as in the PDF.
@@ -92,6 +93,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 
 ### Library and render
 - Library to Download: robots, motors and gearboxes with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
+- Every product of the library has a 3D model to turn and a drawing with its main dimensions; motors and gearboxes go into an assembly as parts (MCP `library_product`).
 - Drive Sizing chooses from the downloaded motors and gearboxes.
 - My parts: parts and bodies of your own in the library, in categories.
 - Render with a choice of lights and backgrounds, a transparent one too, glass, and a better smoothing of the grain.

@@ -32,6 +32,7 @@ struct Package {
     std::string kind;                // "robot", "drives", "parts"
     std::string preview;             // one of its files, a picture (empty: none)
     std::vector<PackageFact> facts;
+    std::vector<std::string> products;  // the names of the products in it, when it holds more than one
     std::vector<PackageFile> files;
     std::int64_t size() const;
     std::string folder() const { return category + "/" + id; }
@@ -51,7 +52,7 @@ std::vector<Package> installedPackages(const std::string& folder);
 int compareVersions(const std::string& a, const std::string& b);
 enum class PackageState { Available, Installed, Newer };     // Newer: there is a later one than the installed
 PackageState stateOf(const Package& package, const std::vector<Package>& installed);
-// The ones with every word of 'words' in their name, maker, summary or facts, the best fitting first;
+// The ones with every word of 'words' in their name, maker, summary, facts or products, the best fitting first;
 // 'category' and 'maker' empty: all.
 std::vector<const Package*> findPackages(const std::vector<Package>& all, const std::string& words, const std::string& category = {}, const std::string& maker = {});
 

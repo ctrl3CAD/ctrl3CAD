@@ -72,7 +72,9 @@ void thinned(const std::vector<P3>& in, std::size_t a, std::size_t b, double tol
     const double dx = in[b][0] - in[a][0], dy = in[b][1] - in[a][1], length = std::hypot(dx, dy);
     for (std::size_t i = a + 1; i < b; ++i) {
         const double px = in[i][0] - in[a][0], py = in[i][1] - in[a][1];
-        const double off = length < 1e-9 ? std::hypot(px, py) : std::abs(px * dy - py * dx) / length;
+        // From the stretch between the ends, not from the line on: a ring seen edge on runs back over itself.
+        const double t = length < 1e-9 ? 0.0 : std::clamp((px * dx + py * dy) / (length * length), 0.0, 1.0);
+        const double off = std::hypot(px - t * dx, py - t * dy);
         if (off > most) most = off, at = i;
     }
     if (at != 0) {

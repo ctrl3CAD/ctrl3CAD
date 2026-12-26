@@ -51,6 +51,7 @@
 #include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/JointDrawing.h"
+#include "ctrl3d/geom/ProductDrawing.h"
 #include "ctrl3d/geom/Bill.h"
 #include "ctrl3d/geom/NcExport.h"
 #include "ctrl3d/geom/DrawingModel.h"
@@ -7721,6 +7722,76 @@ struct Server::Impl {
                 }
                 out["count"] = list.size(), out["library"] = std::move(list), out["packages"] = packages;
                 if (!left.empty()) out["left_out"] = std::move(left);
+                return out;
+            });
+        add("library_product",
+            "A product of the library as a model and a drawing with its main dimensions: 'name' is a motor's or a gearbox's name as drives.json has it ('1FK7042-2AF71', 'PLE080 i=5') or a "
+            "robot's id. 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive, made of features by the maker's dimension sheet; an assembly (*.ctrl3dasm) for a robot. "
+            "'drawing' saves its sheet: *.ctrl3ddrw (with 'model'), *.pdf, *.svg or *.dxf. Returns its dimensions in mm.",
+            objectSchema({{"name", {{"type", "string"}}}, {"packages", {{"type", "string"}}}, {"library", {{"type", "string"}, {"description", "Folder of the robots, as in place_robot"}}}, {"model", {{"type", "string"}}},
+                          {"drawing", {{"type", "string"}}}}, {"name"}),
+            [this](const json& args) {
+                const std::string name = args["name"].get<std::string>(), packages = packagesFolder(args);
+                const core::DriveCatalogue catalogue = io::driveCatalogue(packages);
+                const core::DriveShape* shape = nullptr;
+                std::string maker, error;
+                double mass = 0.0;
+                for (const auto& m : catalogue.motors) if (m.name == name) shape = &m.shape, maker = m.maker, mass = m.mass;
+                for (const auto& g : catalogue.gearboxes) if (g.name == name) shape = &g.shape, maker = g.maker, mass = g.mass;
+                std::optional<core::Document> model;
+                std::optional<core::robot::RobotModel> robot;
+                json out{{"name", name}};
+                if (shape != nullptr) {
+                    model = core::drivePart(*shape, maker + " " + name);
+                    if (!model) throw ToolError("The library does not say how big " + name + " is");
+                    out["maker"] = maker;
+                    out["size"] = {{"across", shape->across()}, {"body_length", shape->body}, {"shaft", shape->shaft}, {"shaft_length", shape->shaftLength}, {"pilot", shape->pilot}, {"bolt_circle", shape->circle},
+                                   {shape->hole > 0.0 ? "hole" : "thread", shape->hole > 0.0 ? shape->hole : shape->thread}};
+                } else {
+                    std::string folder = packages + "/robots/" + name;
+                    if (!std::filesystem::exists(folder + "/robot.json")) folder = robotLibraryFolder(args) + "/" + name;
+                    robot = io::loadRobot(folder, &error);
+                    if (!robot) throw ToolError("There is no product '" + name + "' in " + packages);
+                    model = io::robotOnShow(folder, &error);
+                    if (!model) throw ToolError(error);
+                    out["maker"] = robot->maker, out["reach"] = robot->reach, out["payload"] = robot->payload;
+                }
+                const bool keep = args.contains("model");
+                const std::string file = keep ? args["model"].get<std::string>()
+                                              : (std::filesystem::temp_directory_path() / (robot ? "ctrl3d_product.ctrl3dasm" : "ctrl3d_product.ctrl3d")).string();
+                struct Away {
+                    std::string path;
+                    ~Away() {
+                        std::error_code code;
+                        if (!path.empty()) std::filesystem::remove(path, code);
+                    }
+                } away{keep ? std::string() : file};
+                if (keep || args.contains("drawing")) {
+                    if (!io::save(*model, file, error)) throw ToolError("The model could not be saved: " + error);
+                    if (keep) out["model"] = file;
+                }
+                if (args.contains("drawing")) {
+                    const std::string target = args["drawing"].get<std::string>();
+                    core::Sheet fresh;
+                    fresh.titleBlock.fields["title"] = robot ? robot->name : name, fresh.titleBlock.fields["company"] = robot ? robot->maker : maker;
+                    if (mass > 0.0) fresh.titleBlock.fields["mass"] = core::formatValue(mass, -1, core::DrawingStandard::ISO) + " kg";
+                    core::Document sheet = robot ? geom::robotDrawing(drawingBuilder, file, *robot, fresh) : geom::driveDrawing(drawingBuilder, file, *shape, fresh);
+                    const std::string kind = std::filesystem::path(target).extension().string();
+                    if (kind == ".ctrl3ddrw") {
+                        if (!keep) throw ParamError("a *.ctrl3ddrw needs 'model', the file it shows");
+                        if (!io::save(sheet, target, error)) throw ToolError("The drawing could not be saved: " + error);
+                    } else {
+                        const geom::SheetPicture picture = drawingBuilder.draw(sheet.drawing(), 0);
+                        std::string bytes;
+                        if (kind == ".pdf") bytes = geom::drawingPdf({picture});
+                        else if (kind == ".svg") bytes = geom::drawingSvg(picture);
+                        else if (kind == ".dxf") bytes = geom::drawingDxf(picture);
+                        else throw ParamError("'drawing' is a *.ctrl3ddrw, *.pdf, *.svg or *.dxf file");
+                        std::ofstream to(target, std::ios::binary);
+                        if (!to.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) throw ToolError("The drawing could not be written to " + target);
+                    }
+                    out["drawing"] = target;
+                }
                 return out;
             });
         add("drive_sizing",

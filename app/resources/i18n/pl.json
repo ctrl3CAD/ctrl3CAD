@@ -5863,5 +5863,17 @@
  "Catalogues of makers come from the library to download": "Katalogi producentów pochodzą z biblioteki do pobrania",
  "Motors:": "Silniki:",
  "By the makers' values: the rated torque carries the load at speed, the peak torque speeds it up, at the rated speed at most. For a motion that starts and stops all the time check the mean torque in Motion as well, and with the maker which gearbox fits the motor.": "Według danych producentów: moment znamionowy utrzymuje obciążenie przy prędkości, szczytowy je rozpędza, najwyżej przy prędkości znamionowej. Przy ciągłym ruszaniu i zatrzymywaniu sprawdź też moment średni w Ruchu, a u producenta, która przekładnia pasuje do silnika.",
- "File size": "Rozmiar plików"
+ "File size": "Rozmiar plików",
+ "Open the Model": "Otwórz model",
+ "Opens the model of the product by itself, to look at it, change it or save it": "Otwiera sam model produktu, aby go obejrzeć, zmienić lub zapisać",
+ "Standstill torque": "Moment przy postoju",
+ "Rated speed": "Prędkość znamionowa",
+ "Highest speed": "Najwyższa prędkość",
+ "Inertia": "Moment bezwładności",
+ "Standstill current": "Prąd przy postoju",
+ "Efficiency": "Sprawność",
+ "Input speed": "Prędkość wejściowa",
+ "The library does not say how big it is.": "Biblioteka nie podaje wymiarów tego produktu.",
+ "Download it to turn its model and to see its drawing.": "Pobierz, aby obracać model i zobaczyć jego rysunek.",
+ "3D Model": "Model 3D"
 }

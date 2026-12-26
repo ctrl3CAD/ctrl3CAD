@@ -1,0 +1,133 @@
+#include "ProductView.h"
+
+#include <QDir>
+#include <QLabel>
+#include <QRegularExpression>
+#include <QStackedWidget>
+#include <QStandardPaths>
+#include <QTimer>
+#include <algorithm>
+
+#include "DrawingWidget.h"
+#include "Viewport.h"
+#include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/Model.h"
+#include "ctrl3d/geom/ProductDrawing.h"
+#include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/RobotFiles.h"
+
+namespace core = ctrl3d::core;
+namespace geom = ctrl3d::geom;
+namespace io = ctrl3d::io;
+
+namespace {
+
+bool load(const std::string& path, core::Document& out, std::string& error) { return io::load(path, out, error); }
+
+QString fileFor(const QString& name, const char* ending) {
+    static const QRegularExpression unfit(QStringLiteral(R"([\\/:*?"<>|=]+)"));
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/products");
+    QDir().mkpath(folder);
+    return folder + QLatin1Char('/') + QString(name).replace(unfit, QStringLiteral(" ")) + QLatin1String(ending);
+}
+
+}  // namespace
+
+ProductView::ProductView(const Settings& settings, core::Sheet sheet, QWidget* parent) : QTabWidget(parent), m_sheet(std::move(sheet)), m_kernel(geom::createKernel()) {
+    m_builder = std::make_unique<geom::DrawingBuilder>(*m_kernel, load);
+    m_model = new QStackedWidget(this);
+    m_viewport = new Viewport(m_model);
+    m_viewport->setBasePlanesVisible(false);
+    m_viewport->setConfirmVisible(false);
+    m_viewport->setNavigation(settings);
+    m_viewport->setCubeCorner(settings.cubeCorner);
+    m_picture = new QLabel(m_model);
+    m_picture->setAlignment(Qt::AlignCenter);
+    m_picture->setWordWrap(true);
+    m_model->addWidget(m_viewport);
+    m_model->addWidget(m_picture);
+    m_paper = new QStackedWidget(this);
+    m_drawing = new DrawingWidget(m_paper);
+    m_nothing = new QLabel(m_paper);
+    m_nothing->setAlignment(Qt::AlignCenter);
+    m_nothing->setWordWrap(true);
+    m_paper->addWidget(m_drawing);
+    m_paper->addWidget(m_nothing);
+    addTab(m_model, tr("3D Model"));
+    addTab(m_paper, tr("Drawing"));
+    m_model->setCurrentWidget(m_picture);
+    m_paper->setCurrentWidget(m_nothing);
+    // The drawing is worked out when it is looked at.
+    connect(this, &QTabWidget::currentChanged, this, [this] { draw(); });
+}
+
+ProductView::~ProductView() = default;
+
+void ProductView::showPicture(const QPixmap& picture, const QString& words) {
+    m_file.clear();
+    if (picture.isNull()) m_picture->setText(words);
+    else m_picture->setPixmap(picture);
+    m_nothing->setText(words);
+    m_model->setCurrentWidget(m_picture);
+    m_paper->setCurrentWidget(m_nothing);
+}
+
+void ProductView::show(const core::Document& model, const QString& file) {
+    std::string error;
+    if (!io::save(model, file.toStdString(), error)) return showPicture({}, QString::fromStdString(error));
+    m_file = file, m_drawn = false;
+    geom::Mesh mesh;
+    if (model.type() == core::DocumentType::Assembly) {
+        geom::AssemblyBuilder builder(*m_kernel, load);
+        mesh = builder.build(model).mesh;
+    } else {
+        mesh = m_kernel->tessellate(geom::buildModel(*m_kernel, model).shape);
+        const std::uint32_t colour = model.appearance().color;
+        const std::uint32_t faces = mesh.triangleFace.empty() ? 0 : *std::max_element(mesh.triangleFace.begin(), mesh.triangleFace.end()) + 1;
+        if (colour != 0) mesh.faceColor.assign(faces, colour);
+    }
+    m_model->setCurrentWidget(m_viewport);
+    m_viewport->setMesh(std::move(mesh), true);
+    // Once more when the window has its size.
+    QTimer::singleShot(0, m_viewport, [this] { m_viewport->zoomToFit(); });
+    draw();
+}
+
+bool ProductView::showDrive(const core::DriveShape& shape, const QString& maker, const QString& name, double mass) {
+    const auto part = core::drivePart(shape, (maker + QLatin1Char(' ') + name).toStdString());
+    if (!part) return false;
+    m_robot.clear(), m_shape = shape, m_maker = maker, m_name = name, m_mass = mass;
+    show(*part, fileFor(maker + QLatin1Char(' ') + name, ".ctrl3d"));
+    return true;
+}
+
+bool ProductView::showRobot(const QString& folder) {
+    std::string error;
+    const auto model = io::robotOnShow(folder.toStdString(), &error);
+    if (!model) return false;
+    m_robot = folder;
+    show(*model, fileFor(QDir(folder).dirName(), ".ctrl3dasm"));
+    return true;
+}
+
+void ProductView::draw() {
+    if (currentWidget() != m_paper || m_drawn || m_file.isEmpty()) return;
+    m_drawn = true;
+    core::Sheet fresh = m_sheet;
+    core::Document sheet;
+    if (m_robot.isEmpty()) {
+        fresh.titleBlock.fields["title"] = m_name.toStdString(), fresh.titleBlock.fields["company"] = m_maker.toStdString();
+        if (m_mass > 0.0) fresh.titleBlock.fields["mass"] = core::formatValue(m_mass, -1, fresh.standard) + " kg";
+        sheet = geom::driveDrawing(*m_builder, m_file.toStdString(), m_shape, fresh);
+    } else {
+        const auto robot = io::loadRobot(m_robot.toStdString());
+        if (!robot) return;
+        fresh.titleBlock.fields["title"] = robot->name, fresh.titleBlock.fields["company"] = robot->maker;
+        sheet = geom::robotDrawing(*m_builder, m_file.toStdString(), *robot, fresh);
+    }
+    m_drawing->setSheet(m_builder->draw(sheet.drawing(), 0), sheet.drawing(), 0);
+    m_drawing->setSheetNames({}, 0, false);
+    m_drawing->setEnabled(true);
+    m_paper->setCurrentWidget(m_drawing);
+    m_drawing->fit();
+}

@@ -1534,51 +1534,196 @@ CurveAdded addCurve(const RobotModel& robot, Program& program, const std::vector
     return out;
 }
 
-ReachEnvelope reachEnvelope(const RobotModel& robot, const Transform& tool, int steps) {
+namespace {
+
+// A plane cut into small squares, some of them taken, and the loops round those.
+class Squares {
+public:
+    using P = std::array<double, 2>;
+    Squares(P low, P high) : m_low(low) {
+        m_cell = std::max({high[0] - low[0], high[1] - low[1], 1e-6}) / 700.0;
+        m_w = static_cast<int>((high[0] - low[0]) / m_cell) + 5, m_h = static_cast<int>((high[1] - low[1]) / m_cell) + 5;
+        m_taken.assign(static_cast<std::size_t>(m_w) * static_cast<std::size_t>(m_h), 0);
+    }
+    double cell() const { return m_cell; }
+    void take(const P& p) { at(static_cast<int>((p[0] - m_low[0]) / m_cell) + 2, static_cast<int>((p[1] - m_low[1]) / m_cell) + 2) = 1; }
+    void take(const P& a, const P& b, const P& c) {
+        take(a), take(b), take(c);
+        const double area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        if (std::abs(area) < 1e-12) return;
+        const auto index = [&](double v, int k) { return static_cast<int>((v - m_low[static_cast<std::size_t>(k)]) / m_cell) + 2; };
+        for (int j = index(std::min({a[1], b[1], c[1]}), 1); j <= index(std::max({a[1], b[1], c[1]}), 1); ++j) {
+            for (int i = index(std::min({a[0], b[0], c[0]}), 0); i <= index(std::max({a[0], b[0], c[0]}), 0); ++i) {
+                const double x = m_low[0] + (i - 1.5) * m_cell, y = m_low[1] + (j - 1.5) * m_cell;
+                const double v = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / area, w = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / area;
+                if (v >= 0.0 && w >= 0.0 && v + w <= 1.0) at(i, j) = 1;
+            }
+        }
+    }
+    // Round what is taken, the taken squares on the left: outer loops turn one way, holes the other.
+    std::vector<std::vector<P>> loops() {
+        std::map<std::pair<int, int>, std::vector<std::pair<int, int>>> next;
+        for (int j = 1; j + 1 < m_h; ++j) {
+            for (int i = 1; i + 1 < m_w; ++i) {
+                if (!at(i, j)) continue;
+                if (!at(i, j - 1)) next[{i, j}].push_back({i + 1, j});
+                if (!at(i + 1, j)) next[{i + 1, j}].push_back({i + 1, j + 1});
+                if (!at(i, j + 1)) next[{i + 1, j + 1}].push_back({i, j + 1});
+                if (!at(i - 1, j)) next[{i, j + 1}].push_back({i, j});
+            }
+        }
+        std::vector<std::vector<P>> out;
+        while (!next.empty()) {
+            std::vector<P> loop;
+            auto from = next.begin();
+            std::pair<int, int> here = from->first;
+            while (true) {
+                const auto go = next.find(here);
+                if (go == next.end()) break;
+                loop.push_back({m_low[0] + (here.first - 2) * m_cell, m_low[1] + (here.second - 2) * m_cell});
+                here = go->second.back();
+                go->second.pop_back();
+                if (go->second.empty()) next.erase(go);
+            }
+            out.push_back(std::move(loop));
+        }
+        return out;
+    }
+
+private:
+    std::uint8_t& at(int i, int j) {
+        i = std::clamp(i, 0, m_w - 1), j = std::clamp(j, 0, m_h - 1);
+        return m_taken[static_cast<std::size_t>(j) * static_cast<std::size_t>(m_w) + static_cast<std::size_t>(i)];
+    }
+    P m_low;
+    double m_cell = 1.0;
+    int m_w = 0, m_h = 0;
+    std::vector<std::uint8_t> m_taken;
+};
+
+}  // namespace
+
+ReachEnvelope reachEnvelope(const RobotModel& robot, const Transform& tool, int steps, bool wrist) {
+    using P = std::array<double, 2>;
     ReachEnvelope out;
     const auto main = robot.axes();
     if (main.size() < 3) return out;
     steps = std::clamp(steps, 10, 400);
-    const RobotJoint& j2 = robot.joints[static_cast<std::size_t>(main[1])];
-    const RobotJoint& j3 = robot.joints[static_cast<std::size_t>(main[2])];
+    const auto joint = [&](std::size_t k) -> const RobotJoint& { return robot.joints[static_cast<std::size_t>(main[k])]; };
     std::vector<double> axes(main.size(), 0.0);
-    const auto zero = linkPoses(robot, axes);
-    const auto c = zero[static_cast<std::size_t>(j2.child)].m;
-    const double cx = c[3], cz = c[11];
-    constexpr int bins = 360;
-    std::vector<double> rmax(bins, -1.0), rmin(bins, 1e300);
-    std::vector<std::array<double, 2>> atMax(bins), atMin(bins);
-    for (int a = 0; a <= steps; ++a) {
-        for (int b = 0; b <= steps; ++b) {
-            axes[1] = j2.low + (j2.high - j2.low) * a / steps;
-            axes[2] = j3.low + (j3.high - j3.low) * b / steps;
-            const Transform p = flangePose(robot, axes) * tool;
-            const double x = p.m[3], z = p.m[11];
+    std::vector<P> edges;  // of the curves its edge is made of, close together
+    std::optional<Squares> space;
+    if (robot.delta) {
+        // Every place its platform comes to in the plane of the first arm, with the motors in their limits.
+        const DeltaGeometry& d = *robot.delta;
+        const double far = robot.reach > 0.0 ? robot.reach : d.upperArm + d.lowerArm, drop = d.flangeDrop;
+        const P low{-far, d.height - d.upperArm - d.lowerArm - drop}, high{far, d.height};
+        space.emplace(low, high);
+        const double step = space->cell() * 0.5;
+        for (double x = low[0]; x <= high[0]; x += step) {
+            for (double z = low[1]; z <= high[1]; z += step) {
+                const auto motors = deltaMotors(d, {x, 0.0, z + drop});
+                bool there = motors.has_value();
+                for (std::size_t k = 0; there && k < 3; ++k) there = (*motors)[k] >= joint(k).low - 1e-9 && (*motors)[k] <= joint(k).high + 1e-9;
+                if (there) space->take(P{x, z}), out.reach = std::max(out.reach, std::abs(x));
+            }
+        }
+    } else {
+        const std::size_t middle = main.size() >= 6 ? static_cast<std::size_t>(joint(4).child) : 0;
+        const auto place = [&](double a, double b) {
+            axes[1] = a, axes[2] = b;
+            const Transform p = wrist && middle > 0 ? linkPoses(robot, axes)[middle] : flangePose(robot, axes) * tool;
             out.reach = std::max(out.reach, std::sqrt(p.m[3] * p.m[3] + p.m[7] * p.m[7]));
-            const double r = std::hypot(x - cx, z - cz);
-            double ang = std::atan2(z - cz, x - cx);
-            if (ang < 0) ang += 2 * kPi;
-            const int k = std::min(bins - 1, static_cast<int>(ang / (2 * kPi) * bins));
-            if (r > rmax[k]) {
-                rmax[k] = r;
-                atMax[k] = {x, z};
-            }
-            if (r < rmin[k]) {
-                rmin[k] = r;
-                atMin[k] = {x, z};
+            return P{p.m[3], p.m[11]};
+        };
+        const double al = joint(1).low, ah = joint(1).high, bl = joint(2).low, bh = joint(2).high;
+        const std::size_t side = static_cast<std::size_t>(steps) + 1;
+        std::vector<P> grid(side * side);
+        P low{1e300, 1e300}, high{-1e300, -1e300};
+        for (std::size_t a = 0; a < side; ++a) {
+            for (std::size_t b = 0; b < side; ++b) {
+                const P p = place(al + (ah - al) * static_cast<double>(a) / steps, bl + (bh - bl) * static_cast<double>(b) / steps);
+                grid[a * side + b] = p;
+                for (std::size_t k = 0; k < 2; ++k) low[k] = std::min(low[k], p[k]), high[k] = std::max(high[k], p[k]);
             }
         }
-    }
-    for (int k = 0; k < bins; ++k) {
-        if (rmax[k] >= 0) {
-            out.outer.push_back(atMax[k]);
-            out.inner.push_back(atMin[k]);
+        space.emplace(low, high);
+        for (std::size_t a = 0; a + 1 < side; ++a) {
+            for (std::size_t b = 0; b + 1 < side; ++b) {
+                space->take(grid[a * side + b], grid[(a + 1) * side + b], grid[a * side + b + 1]);
+                space->take(grid[(a + 1) * side + b + 1], grid[(a + 1) * side + b], grid[a * side + b + 1]);
+            }
         }
+        // The edge is where one of the two axes stands at a limit, or the arm is stretched or folded:
+        // there the way of the second axis runs along the way of the third.
+        std::vector<double> stretched;
+        const auto across = [&](double b) {
+            const double a = (al + ah) / 2.0, d = 1e-3;
+            const P p = place(a, b), u = place(a + d, b), v = place(a, b + d);
+            return (u[0] - p[0]) * (v[1] - p[1]) - (u[1] - p[1]) * (v[0] - p[0]);
+        };
+        double before = across(bl);
+        for (int i = 1; i <= 180; ++i) {
+            double b0 = bl + (bh - bl) * (i - 1) / 180.0, b1 = bl + (bh - bl) * i / 180.0;
+            const double now = across(b1);
+            if (before * now < 0.0) {
+                for (int k = 0; k < 40; ++k) {
+                    const double half = (b0 + b1) / 2.0;
+                    (across(half) * before > 0.0 ? b0 : b1) = half;
+                }
+                stretched.push_back((b0 + b1) / 2.0);
+            }
+            before = now;
+        }
+        const double reached = out.reach;
+        for (int i = 0; i <= 2000; ++i) {
+            const double t = i / 2000.0;
+            edges.push_back(place(al, bl + (bh - bl) * t)), edges.push_back(place(ah, bl + (bh - bl) * t));
+            edges.push_back(place(al + (ah - al) * t, bl)), edges.push_back(place(al + (ah - al) * t, bh));
+            for (const double b : stretched) edges.push_back(place(al + (ah - al) * t, b));
+        }
+        out.reach = std::max(out.reach, reached);
     }
-    if (!out.outer.empty()) {
-        out.outer.push_back(out.outer.front());
-        out.inner.push_back(out.inner.front());
+    // The loops round it, their steps put onto the curves they stand for.
+    const double cell = space->cell();
+    std::map<std::pair<long, long>, std::vector<std::size_t>> near;
+    const auto bin = [&](const P& p) { return std::pair<long, long>{std::lround(std::floor(p[0] / (cell * 3.0))), std::lround(std::floor(p[1] / (cell * 3.0)))}; };
+    for (std::size_t i = 0; i < edges.size(); ++i) near[bin(edges[i])].push_back(i);
+    const auto fitted = [&](const std::vector<P>& loop) {
+        std::vector<P> line;
+        for (const P& p : loop) {
+            P to = p;
+            double best = cell * 3.0;
+            const auto [bx, by] = bin(p);
+            for (long i = bx - 1; i <= bx + 1; ++i) {
+                for (long j = by - 1; j <= by + 1; ++j) {
+                    const auto all = near.find({i, j});
+                    if (all == near.end()) continue;
+                    for (const std::size_t k : all->second) {
+                        const double d = std::hypot(edges[k][0] - p[0], edges[k][1] - p[1]);
+                        if (d < best) best = d, to = edges[k];
+                    }
+                }
+            }
+            if (line.empty() || std::hypot(line.back()[0] - to[0], line.back()[1] - to[1]) > cell * 1.5) line.push_back(to);
+        }
+        if (!line.empty()) line.push_back(line.front());
+        return line;
+    };
+    const std::vector<P>*most = nullptr, *hole = nullptr;
+    double largest = 0.0, inside = -40.0 * cell * cell;
+    const auto loops = space->loops();
+    for (const auto& loop : loops) {
+        double area = 0.0;
+        for (std::size_t i = 0; i < loop.size(); ++i) {
+            const P &a = loop[i], &b = loop[(i + 1) % loop.size()];
+            area += (a[0] * b[1] - b[0] * a[1]) / 2.0;
+        }
+        if (area > largest) largest = area, most = &loop;
+        if (area < inside) inside = area, hole = &loop;
     }
+    if (most != nullptr) out.outer = fitted(*most);
+    if (hole != nullptr) out.inner = fitted(*hole);
     return out;
 }
 

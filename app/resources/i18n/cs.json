@@ -5863,5 +5863,17 @@
  "Catalogues of makers come from the library to download": "Katalogy výrobců jsou v knihovně ke stažení",
  "Motors:": "Motory:",
  "By the makers' values: the rated torque carries the load at speed, the peak torque speeds it up, at the rated speed at most. For a motion that starts and stops all the time check the mean torque in Motion as well, and with the maker which gearbox fits the motor.": "Podle hodnot výrobců: jmenovitý moment drží zátěž při rychlosti, špičkový ji rozbíhá, nejvýše při jmenovitých otáčkách. U pohybu, který se stále rozbíhá a zastavuje, zkontrolujte v Pohybu i střední moment a u výrobce, která převodovka na motor sedne.",
- "File size": "Velikost souborů"
+ "File size": "Velikost souborů",
+ "Open the Model": "Otevřít model",
+ "Opens the model of the product by itself, to look at it, change it or save it": "Otevře samotný model výrobku k prohlédnutí, úpravě nebo uložení",
+ "Standstill torque": "Moment při stání",
+ "Rated speed": "Jmenovité otáčky",
+ "Highest speed": "Nejvyšší otáčky",
+ "Inertia": "Moment setrvačnosti",
+ "Standstill current": "Proud při stání",
+ "Efficiency": "Účinnost",
+ "Input speed": "Vstupní otáčky",
+ "The library does not say how big it is.": "Knihovna neuvádí rozměry tohoto výrobku.",
+ "Download it to turn its model and to see its drawing.": "Po stažení můžete modelem otáčet a prohlédnout si jeho výkres.",
+ "3D Model": "3D model"
 }

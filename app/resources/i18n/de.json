@@ -5863,5 +5863,17 @@
  "Catalogues of makers come from the library to download": "Kataloge der Hersteller kommen aus der Bibliothek zum Herunterladen",
  "Motors:": "Motoren:",
  "By the makers' values: the rated torque carries the load at speed, the peak torque speeds it up, at the rated speed at most. For a motion that starts and stops all the time check the mean torque in Motion as well, and with the maker which gearbox fits the motor.": "Nach den Werten der Hersteller: Das Nenndrehmoment trägt die Last bei Drehzahl, das Spitzendrehmoment beschleunigt sie, höchstens bei Nenndrehzahl. Bei ständigem Anfahren und Halten auch das mittlere Moment unter Bewegung prüfen und beim Hersteller, welches Getriebe zum Motor passt.",
- "File size": "Dateigröße"
+ "File size": "Dateigröße",
+ "Open the Model": "Modell öffnen",
+ "Opens the model of the product by itself, to look at it, change it or save it": "Öffnet das Modell des Produkts für sich, um es anzusehen, zu ändern oder zu speichern",
+ "Standstill torque": "Stillstandsmoment",
+ "Rated speed": "Bemessungsdrehzahl",
+ "Highest speed": "Höchste Drehzahl",
+ "Inertia": "Trägheitsmoment",
+ "Standstill current": "Stillstandsstrom",
+ "Efficiency": "Wirkungsgrad",
+ "Input speed": "Antriebsdrehzahl",
+ "The library does not say how big it is.": "Die Bibliothek nennt die Maße dieses Produkts nicht.",
+ "Download it to turn its model and to see its drawing.": "Nach dem Herunterladen lässt sich das Modell drehen und die Zeichnung ansehen.",
+ "3D Model": "3D-Modell"
 }
