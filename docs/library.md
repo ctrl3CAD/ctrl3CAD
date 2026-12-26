@@ -42,7 +42,7 @@ Every product is shown with a **3D model** you can turn and zoom, a **drawing** 
 | Motor, gearbox | a part made by the maker's dimension sheet, with the flange, centring, holes, shaft and key | from the side and from the shaft: lengths, flange, centring, bolt circle, holes, shaft, key |
 | Robot | an assembly with its links and joints | from the side with the space it reaches, and from above with its reach |
 
-Motors and gearboxes are shown before you download them; a robot after it. The reach of a robot is measured to the middle of its wrist or to its flange, as its maker gives it; for Universal Robots it is the ball about the shoulder. Connectors, brakes and adapters are not drawn.
+Motors, gearboxes and the robots that come with the program are shown at once; other robots after you download them. The reach of a robot is measured to the middle of its wrist or to its flange, as its maker gives it; for Universal Robots it is the ball about the shoulder. Connectors, brakes and adapters are not drawn.
 
 - Search by a name, a type (`1FK7042`), a maker or a value, and choose a category, a maker, what is on this computer or what has a newer version.
 - Each package shows its values, its licence and where its values come from.
