@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ctrl3d/core/Document.h"
@@ -72,11 +73,27 @@ struct DriveShape {
     double keyOver = 0.0;                           // over the key and the shaft
     double round = 0.0, housingLength = 0.0;        // a round housing and how long it is
     double body = 0.0;                              // all behind the mounting face
-    bool known() const { return shaft > 0.0 && shaftLength > 0.0 && body > 0.0 && pilot > 0.0 && across() > 0.0; }
-    double across() const { return square > round ? square : round; }
-    // How wide it is drawn at its back: a gearbox's motor side, which depends on the motor, a little less.
+    double frame = 0.0;                             // the body itself: the side of a square one narrower than its flange, a round one's diameter
+    // An IEC motor's: a round flange, or feet (the mounting face is then the shoulder of its shaft), and
+    // its terminal box on top.
+    double disc = 0.0;
+    double height = 0.0;                            // from the axis to the floor
+    double footAcross = 0.0, footAlong = 0.0, footFrom = 0.0;  // the feet's holes: across, along, from the shaft's shoulder
+    double footHole = 0.0;
+    double footWidth = 0.0, footLength = 0.0, footPad = 0.0, footThickness = 0.0;
+    double boxHeight = 0.0, boxWidth = 0.0, boxLength = 0.0;   // from the axis to its top; its sides
+    bool feet() const { return height > 0.0 && footAcross > 0.0 && footAlong > 0.0 && footFrom > 0.0 && footHole > 0.0; }
+    bool iec() const { return square <= 0.0 && frame > 0.0; }
+    bool known() const { return shaft > 0.0 && shaftLength > 0.0 && body > 0.0 && ((pilot > 0.0 && across() > 0.0) || (iec() && feet())); }
+    double across() const {
+        double out = square > round ? square : round;
+        for (const double each : {disc, iec() ? frame : 0.0, footWidth}) out = each > out ? each : out;
+        return out;
+    }
+    // How wide it is drawn at its back: a gearbox's motor side, which depends on the motor, a little less;
+    // the body of a motor with a wider flange.
     bool motorSide() const { return square <= 0.0 && housingLength > 0.0 && body - housingLength > 0.1; }
-    double back() const { return motorSide() ? round * 0.96 : across(); }
+    double back() const { return motorSide() ? round * 0.96 : square > 0.0 && frame > 0.0 && frame < square ? frame : across(); }
 };
 
 // Motors and gearboxes with their makers' own values.
@@ -87,7 +104,10 @@ struct CatalogueMotor {
     double speed = 0.0, fastest = 0.0;               // rpm, rated and the most
     double inertia = 0.0;       // kg·m2
     double mass = 0.0, current = 0.0;                // kg, A at standstill
+    double power = 0.0, ratedCurrent = 0.0;          // kW, A at the rated torque
     DriveShape shape;
+    // The same motor with other mountings, by what its name gets for each ("B3", "B5"); 'shape' is the first.
+    std::vector<std::pair<std::string, DriveShape>> forms;
 };
 struct CatalogueGearbox {
     std::string name, maker, source;
@@ -103,6 +123,14 @@ struct DriveCatalogue {
     std::vector<CatalogueMotor> motors;
     std::vector<CatalogueGearbox> gearboxes;
 };
+// What of it can be put into a machine: each motor in each of its mountings, each gearbox.
+struct DriveProduct {
+    std::string name, maker;
+    double mass = 0.0;
+    DriveShape shape;
+    std::size_t motor = 0, gearbox = 0;  // 1 + its place in the catalogue; 0: it is none
+};
+std::vector<DriveProduct> driveProducts(const DriveCatalogue& catalogue);
 
 // The choices that carry the load with 'safety' to spare (1.5: half as much
 // again), the least loaded motor size first within the smallest that does.

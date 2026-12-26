@@ -368,9 +368,9 @@ bool removePackage(const std::string& folder, const Package& package, std::strin
 
 namespace {
 // "size" of a motor or a gearbox: mm, by its maker's dimension sheet.
-core::DriveShape shapeOf(const json& product) {
+core::DriveShape shapeOf(const json& product, const char* key = "size") {
     core::DriveShape out;
-    const auto size = product.find("size");
+    const auto size = product.find(key);
     if (size == product.end() || !size->is_object()) return out;
     const std::pair<const char*, double core::DriveShape::*> known[] = {
         {"flange_square", &core::DriveShape::square}, {"flange_corners", &core::DriveShape::corners}, {"flange_thickness", &core::DriveShape::plate},
@@ -378,7 +378,10 @@ core::DriveShape shapeOf(const json& product) {
         {"thread", &core::DriveShape::thread}, {"thread_depth", &core::DriveShape::threadDepth}, {"shaft", &core::DriveShape::shaft}, {"shaft_length", &core::DriveShape::shaftLength},
         {"collar", &core::DriveShape::collar}, {"collar_length", &core::DriveShape::collarLength}, {"shaft_thread", &core::DriveShape::shaftThread}, {"shaft_thread_depth", &core::DriveShape::shaftThreadDepth},
         {"key_width", &core::DriveShape::keyWidth}, {"key_height", &core::DriveShape::keyHeight}, {"key_length", &core::DriveShape::keyLength}, {"key_end", &core::DriveShape::keyEnd}, {"key_over", &core::DriveShape::keyOver},
-        {"housing", &core::DriveShape::round}, {"housing_length", &core::DriveShape::housingLength}, {"body_length", &core::DriveShape::body}};
+        {"housing", &core::DriveShape::round}, {"housing_length", &core::DriveShape::housingLength}, {"body_length", &core::DriveShape::body},
+        {"frame", &core::DriveShape::frame}, {"flange_round", &core::DriveShape::disc}, {"shaft_height", &core::DriveShape::height}, {"foot_across", &core::DriveShape::footAcross}, {"foot_along", &core::DriveShape::footAlong},
+        {"foot_from_shaft", &core::DriveShape::footFrom}, {"foot_hole", &core::DriveShape::footHole}, {"foot_width", &core::DriveShape::footWidth}, {"foot_length", &core::DriveShape::footLength},
+        {"foot_pad", &core::DriveShape::footPad}, {"foot_thickness", &core::DriveShape::footThickness}, {"box_height", &core::DriveShape::boxHeight}, {"box_width", &core::DriveShape::boxWidth}, {"box_length", &core::DriveShape::boxLength}};
     for (const auto& [name, member] : known) {
         const double value = numberOf(*size, name);
         if (value > 0.0 && value < 10000.0) out.*member = value;
@@ -403,7 +406,12 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             m.rated = numberOf(each, m.stepper ? "holding_torque" : "rated_torque"), m.stall = numberOf(each, "stall_torque"), m.peak = numberOf(each, "peak_torque");
             m.speed = numberOf(each, "rated_speed"), m.fastest = numberOf(each, "max_speed");
             m.inertia = numberOf(each, "inertia"), m.mass = numberOf(each, "mass"), m.current = numberOf(each, "stall_current");
+            m.power = numberOf(each, "power"), m.ratedCurrent = numberOf(each, "rated_current");
             m.shape = shapeOf(each);
+            if (const auto forms = each.find("forms"); forms != each.end() && forms->is_array())
+                for (const json& one : *forms)
+                    if (one.is_object() && !textOf(one, "name").empty()) m.forms.push_back({textOf(one, "name"), shapeOf(one)});
+            if (!m.forms.empty()) m.shape = m.forms.front().second;
             if (!m.name.empty() && m.rated > 0.0) out.motors.push_back(std::move(m));
         }
     if (const auto all = j.find("gearboxes"); all != j.end() && all->is_array())

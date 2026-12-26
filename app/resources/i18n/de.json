@@ -5875,5 +5875,7 @@
  "Input speed": "Antriebsdrehzahl",
  "The library does not say how big it is.": "Die Bibliothek nennt die Maße dieses Produkts nicht.",
  "Download it to turn its model and to see its drawing.": "Nach dem Herunterladen lässt sich das Modell drehen und die Zeichnung ansehen.",
- "3D Model": "3D-Modell"
+ "3D Model": "3D-Modell",
+ "Rated power": "Bemessungsleistung",
+ "Rated current": "Bemessungsstrom"
 }

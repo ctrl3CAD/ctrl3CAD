@@ -345,14 +345,16 @@ void LibraryWindow::showDetails() {
     const auto value = [&](const QString& name, double number, const char* unit) {
         if (number > 0.0) row(name, QLocale().toString(number, 'g', 5) + QLatin1Char(' ') + (qstrcmp(unit, "rpm") == 0 ? tr("rpm") : QString::fromUtf8(unit)));
     };
-    for (const auto& m : m_drives.motors) {
-        if (product.isEmpty() || q(m.name) != product) continue;
+    const auto one = std::find_if(m_products.begin(), m_products.end(), [&](const auto& each) { return !product.isEmpty() && q(each.name) == product; });
+    if (one != m_products.end() && one->motor > 0) {
+        const auto& m = m_drives.motors[one->motor - 1];
+        value(tr("Rated power"), m.power, "kW");
         value(tr("Rated torque"), m.rated, "N·m"), value(tr("Standstill torque"), m.stall, "N·m"), value(tr("Peak torque"), m.peak, "N·m");
         value(tr("Rated speed"), m.speed, "rpm"), value(tr("Highest speed"), m.fastest, "rpm"), value(tr("Inertia"), m.inertia * 1e4, "kg·cm²");
-        value(tr("Mass"), m.mass, "kg"), value(tr("Standstill current"), m.current, "A");
+        value(tr("Mass"), m.mass, "kg"), value(tr("Rated current"), m.ratedCurrent, "A"), value(tr("Standstill current"), m.current, "A");
     }
-    for (const auto& g : m_drives.gearboxes) {
-        if (product.isEmpty() || q(g.name) != product) continue;
+    if (one != m_products.end() && one->gearbox > 0) {
+        const auto& g = m_drives.gearboxes[one->gearbox - 1];
         row(tr("Ratio"), QLocale().toString(g.ratio, 'g', 5) + QStringLiteral(" : 1"));
         value(tr("Torque"), g.torque, "N·m"), value(tr("Peak torque"), g.peak, "N·m"), value(tr("Efficiency"), g.efficiency * 100.0, "%");
         value(tr("Input speed"), g.speed, "rpm"), value(tr("Highest speed"), g.fastest, "rpm"), value(tr("Inertia"), g.inertia * 1e4, "kg·cm²"), value(tr("Mass"), g.mass, "kg");
@@ -421,6 +423,7 @@ void LibraryWindow::drives(const io::Package& p) {
     m_drives = {};
     m_drivesOf.clear();
     if (auto read = text.isEmpty() ? std::nullopt : io::readDrives(text.toStdString())) m_drives = std::move(*read), m_drivesOf = of;
+    m_products = ctrl3d::core::driveProducts(m_drives);
 }
 
 // What was looked for, if it is one of the products of the package: the one with most of the words.
@@ -469,8 +472,7 @@ void LibraryWindow::showProduct() {
             const QSignalBlocker quiet(m_product);
             const QString before = m_product->currentText();
             m_product->clear();
-            for (const auto& m : m_drives.motors) m_product->addItem(q(m.name));
-            for (const auto& g : m_drives.gearboxes) m_product->addItem(q(g.name));
+            for (const auto& each : m_products) m_product->addItem(q(each.name));
             m_product->setProperty("of", m_drivesOf);
             m_product->setCurrentIndex(std::max(0, m_product->findText(before)));
             pickProduct();
@@ -478,10 +480,8 @@ void LibraryWindow::showProduct() {
         m_product->setVisible(m_product->count() > 0);
         const QString name = m_product->currentText(), key = m_drivesOf + QLatin1Char('/') + name;
         if (key == m_shown && !m_view->file().isEmpty()) return;
-        for (const auto& m : m_drives.motors)
-            if (q(m.name) == name && m_view->showDrive(m.shape, q(m.maker), name, m.mass)) return void(m_shown = key);
-        for (const auto& g : m_drives.gearboxes)
-            if (q(g.name) == name && m_view->showDrive(g.shape, q(g.maker), name, g.mass)) return void(m_shown = key);
+        for (const auto& each : m_products)
+            if (q(each.name) == name && m_view->showDrive(each.shape, q(each.maker), name, each.mass)) return void(m_shown = key);
         return still(tr("The library does not say how big it is."));
     }
     m_product->hide();

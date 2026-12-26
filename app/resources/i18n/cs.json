@@ -5875,5 +5875,7 @@
  "Input speed": "Vstupní otáčky",
  "The library does not say how big it is.": "Knihovna neuvádí rozměry tohoto výrobku.",
  "Download it to turn its model and to see its drawing.": "Po stažení můžete modelem otáčet a prohlédnout si jeho výkres.",
- "3D Model": "3D model"
+ "3D Model": "3D model",
+ "Rated power": "Jmenovitý výkon",
+ "Rated current": "Jmenovitý proud"
 }

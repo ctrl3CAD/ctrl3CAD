@@ -85,6 +85,7 @@ private:
     ProductView* m_view;
     QComboBox* m_product;
     ctrl3d::core::DriveCatalogue m_drives;   // of the package that is shown
+    std::vector<ctrl3d::core::DriveProduct> m_products;   // of them
     QString m_drivesOf, m_shown;             // whose they are; what the view shows
     QHash<QString, QByteArray> m_read;       // drive packages looked into before they are here
     QTextBrowser* m_details;

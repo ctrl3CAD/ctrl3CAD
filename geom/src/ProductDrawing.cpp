@@ -38,8 +38,108 @@ std::string number(double value, const core::Sheet& sheet) { return core::format
 
 }  // namespace
 
+namespace {
+
+// An IEC motor with feet or a round flange: the dimensions of the standard's sheet.
+core::Document iecDrawing(const std::string& file, const core::DriveShape& s, const core::Sheet& fresh) {
+    core::Drawing drawing;
+    core::Sheet& sheet = drawing.sheets[0];
+    sheet = fresh;
+    sheet.views.clear(), sheet.annotations.clear();
+    sheet.format = core::SheetFormat::A4, sheet.landscape = true;
+    const auto paper = sheet.size();
+    const double margin = core::styleOf(sheet.standard).margin, low = margin + 38.0;
+    const bool feet = s.feet();
+    const double r = s.frame / 2.0, wide_ = s.across() / 2.0, up = std::max({s.boxHeight, r, s.disc / 2.0}), down = feet ? s.height : std::max(r, s.disc / 2.0), end = s.shaftLength;
+    const double long_ = s.body + end, tall = up + down;
+    const auto scale = core::fittingScale(long_ + 2.0 * wide_, tall, paper[0] - 2.0 * margin - 100.0, paper[1] - margin - low - 48.0);
+    sheet.scaleNumerator = scale[0], sheet.scaleDenominator = scale[1];
+    const double k = sheet.scale(), mm = 1.0 / k;
+    const bool third = sheet.projection == core::Projection::ThirdAngle;
+    core::DrawingView side = seenFrom(drawing, file, "left"), face = seenFrom(drawing, file, "front");
+    const double gap = 52.0, left = (paper[0] - (long_ + 2.0 * wide_) * k - gap) / 2.0 + 2.0, middle = low + (paper[1] - margin - low) / 2.0 + 2.0;
+    side.position = {third ? left + long_ * k / 2.0 : left + 2.0 * wide_ * k + gap + long_ * k / 2.0, middle};
+    face.position = {third ? left + long_ * k + gap + wide_ * k : left + wide_ * k, middle};
+    side.tangentLines = face.tangentLines = false;
+    sheet.views = {side, face};
+    std::vector<core::Annotation> all;
+    const auto along = [&](core::Point2 a, core::Point2 b, double y) { all.push_back(measured(side.id, K::Horizontal, a, b, {(a.x + b.x) / 2.0, y})); };
+    // From the side: all of it and the shaft; the feet's holes from the shaft's shoulder.
+    const double floor_ = -down, half = s.shaft / 2.0;
+    if (feet) {
+        const double thick = s.footThickness > 0.0 ? s.footThickness : s.height * 0.11, y = -s.height + thick;
+        for (const double z : {-s.footFrom, -s.footFrom - s.footAlong}) {
+            core::Annotation axis;
+            axis.view = side.id, axis.kind = K::CentreLine, axis.points = {{z, -s.height - 2.0 * mm}, {z, y + 3.0 * mm}};
+            all.push_back(std::move(axis));
+        }
+        along({-s.footFrom - s.footAlong, -s.height}, {-s.footFrom, -s.height}, floor_ - 9.0 * mm);
+        along({-s.footFrom, -s.height}, {0.0, -half}, floor_ - 9.0 * mm);
+    }
+    along({0.0, -half}, {end, -half}, floor_ - 9.0 * mm);
+    along({-s.body, -std::min(r, down)}, {end, -half}, floor_ - 17.0 * mm);
+    // Its width; one that is flat below has it whole only from the shaft.
+    if (r <= down) all.push_back(measured(side.id, K::Vertical, {-s.body, -r}, {-s.body, r}, {-s.body - 9.0 * mm, 0.0}, kRound));
+    else all.push_back(measured(face.id, K::Horizontal, {-r, 0.0}, {r, 0.0}, {0.0, floor_ - 25.0 * mm}, kRound));
+    all.push_back(measured(side.id, K::Vertical, {end, -half}, {end, half}, {end + 9.0 * mm, s.shaft * k < 18.0 ? half + 9.0 * mm : 0.0}, kRound));
+    if (s.disc > 0.0) {
+        if (s.plate > 0.0) all.push_back(measured(side.id, K::Horizontal, {-s.plate, s.disc / 2.0}, {0.0, s.disc / 2.0}, {-s.plate - 7.0 * mm, up + 7.0 * mm}));
+        if (s.pilotHeight > 0.0) all.push_back(measured(side.id, K::Horizontal, {0.0, s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {s.pilotHeight + 8.0 * mm, up + 7.0 * mm}));
+        all.push_back(measured(side.id, K::Vertical, {s.pilotHeight, -s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {end + 18.0 * mm, 0.0}, kRound));
+        all.push_back(measured(side.id, K::Vertical, {0.0, -s.disc / 2.0}, {0.0, s.disc / 2.0}, {end + 27.0 * mm, 0.0}, kRound));
+    }
+    // From the shaft: the height of the axis and of the box; the feet, or the holes of the flange.
+    const double out_ = -wide_ - 9.0 * mm;
+    core::Annotation axis;
+    axis.view = face.id, axis.kind = K::CentreLine, axis.points = {{-wide_ - 3.0 * mm, 0.0}, {wide_ + 3.0 * mm, 0.0}};
+    all.push_back(axis);
+    axis.points = {{0.0, -down - 3.0 * mm}, {0.0, up + 3.0 * mm}};
+    all.push_back(std::move(axis));
+    if (s.boxHeight > r) all.push_back(measured(face.id, K::Vertical, {0.0, 0.0}, {0.0, s.boxHeight}, {out_, s.boxHeight / 2.0}));
+    if (feet) {
+        all.push_back(measured(face.id, K::Vertical, {0.0, -s.height}, {0.0, 0.0}, {out_, -s.height / 2.0}));
+        for (const double x : {-s.footAcross / 2.0, s.footAcross / 2.0}) {
+            core::Annotation hole;
+            hole.view = face.id, hole.kind = K::CentreLine, hole.points = {{x, -s.height - 2.0 * mm}, {x, -s.height + (s.footThickness > 0.0 ? s.footThickness : s.height * 0.11) + 3.0 * mm}};
+            all.push_back(std::move(hole));
+        }
+        all.push_back(measured(face.id, K::Horizontal, {-s.footAcross / 2.0, -s.height}, {s.footAcross / 2.0, -s.height}, {0.0, floor_ - 9.0 * mm}));
+        if (s.footWidth > 0.0) all.push_back(measured(face.id, K::Horizontal, {-s.footWidth / 2.0, -s.height}, {s.footWidth / 2.0, -s.height}, {0.0, floor_ - 17.0 * mm}));
+    }
+    if (s.disc > 0.0 && s.circle > 0.0) {
+        const double at = s.circle / 2.0 * std::sqrt(0.5);
+        core::Annotation ring;
+        ring.view = face.id, ring.kind = K::Sketch, ring.shape = core::SketchShape::Polyline, ring.line = core::PaperLine::Centre, ring.closed = true;
+        for (int i = 0; i < 72; ++i) ring.points.push_back({s.circle / 2.0 * std::cos(i * kTurn / 72.0), s.circle / 2.0 * std::sin(i * kTurn / 72.0)});
+        all.push_back(std::move(ring));
+        core::Annotation circle;
+        circle.view = face.id, circle.kind = K::Note, circle.points = {{-s.circle / 2.0 * std::sqrt(0.75), -s.circle / 4.0}};
+        circle.text = kRound + number(s.circle, sheet), circle.place = {-wide_ - 6.0 * mm, -down - 7.0 * mm};
+        all.push_back(std::move(circle));
+        core::Annotation hole;
+        hole.view = face.id, hole.kind = K::Diameter, hole.centre = {at, -at}, hole.radius = s.hole / 2.0, hole.prefix = "4\xC3\x97 ", hole.place = {at + 6.0 * mm, -down - 7.0 * mm};
+        all.push_back(std::move(hole));
+    }
+    std::string words;
+    if (feet) words = "4\xC3\x97 " + std::string(kRound) + number(s.footHole, sheet);
+    if (s.keyWidth > 0.0) words += (words.empty() ? "" : "\n") + std::string("DIN 6885 \xE2\x80\x93 ") + number(s.keyWidth, sheet) + " \xC3\x97 " + number(s.keyHeight, sheet) + (s.keyLength > 0.0 ? " \xC3\x97 " + number(s.keyLength, sheet) : std::string()) + (s.keyOver > 0.0 ? " (" + number(s.keyOver, sheet) + ")" : std::string());
+    if (s.shaftThread > 0.0) words += (words.empty() ? "" : "\n") + std::string("DIN 332 \xE2\x80\x93 M") + number(s.shaftThread, sheet) + (s.shaftThreadDepth > 0.0 ? " \xC3\x97 " + number(s.shaftThreadDepth, sheet) : std::string());
+    if (!words.empty()) {
+        core::Annotation note;
+        note.view = 0, note.kind = K::Note, note.text = words, note.place = {28.0, margin + (feet ? 14.0 : 9.0)};
+        all.push_back(std::move(note));
+    }
+    put(drawing, std::move(all));
+    core::Document out(core::DocumentType::Drawing, "Product");
+    out.setDrawing(std::move(drawing));
+    return out;
+}
+
+}  // namespace
+
 core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, const core::DriveShape& s, const core::Sheet& fresh) {
     (void)builder;
+    if (s.iec()) return iecDrawing(file, s, fresh);
     core::Drawing drawing;
     core::Sheet& sheet = drawing.sheets[0];
     sheet = fresh;
@@ -112,7 +212,7 @@ core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, co
     }
     // The key (and in brackets the height over it and the shaft) and the thread in the shaft's end: too small to dimension.
     std::string words;
-    if (s.keyWidth > 0.0) words = "DIN 6885 \xE2\x80\x93 " + number(s.keyWidth, sheet) + " \xC3\x97 " + number(s.keyHeight, sheet) + " \xC3\x97 " + number(s.keyLength, sheet) + " (" + number(s.keyOver, sheet) + ")";
+    if (s.keyWidth > 0.0) words = "DIN 6885 \xE2\x80\x93 " + number(s.keyWidth, sheet) + " \xC3\x97 " + number(s.keyHeight, sheet) + (s.keyLength > 0.0 ? " \xC3\x97 " + number(s.keyLength, sheet) : std::string()) + (s.keyOver > 0.0 ? " (" + number(s.keyOver, sheet) + ")" : std::string());
     if (s.shaftThread > 0.0) words += (words.empty() ? "" : "\n") + std::string("DIN 332 \xE2\x80\x93 M") + number(s.shaftThread, sheet) + (s.shaftThreadDepth > 0.0 ? " \xC3\x97 " + number(s.shaftThreadDepth, sheet) : std::string());
     if (!words.empty()) {
         core::Annotation note;

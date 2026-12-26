@@ -5875,5 +5875,7 @@
  "Input speed": "Bemenő fordulatszám",
  "The library does not say how big it is.": "A könyvtár nem adja meg a termék méreteit.",
  "Download it to turn its model and to see its drawing.": "Letöltés után a modell forgatható, és megtekinthető a rajza.",
- "3D Model": "3D modell"
+ "3D Model": "3D modell",
+ "Rated power": "Névleges teljesítmény",
+ "Rated current": "Névleges áram"
 }

@@ -39,7 +39,8 @@ Every product is shown with a **3D model** you can turn and zoom, a **drawing** 
 
 | Product | Model | Drawing |
 | --- | --- | --- |
-| Motor, gearbox | a part made by the maker's dimension sheet, with the flange, centring, holes, shaft and key | from the side and from the shaft: lengths, flange, centring, bolt circle, holes, shaft, key |
+| Motor with feet (B3) or a round flange (B5) | a part with its ribs, terminal box, feet or flange, shaft and key | from the side and from the shaft: length, height of the axis, the feet's or the flange's holes, shaft, terminal box |
+| Servo motor, gearbox | a part made by the maker's dimension sheet, with the flange, centring, holes, shaft and key | from the side and from the shaft: lengths, flange, centring, bolt circle, holes, shaft, key |
 | Robot | an assembly with its links and joints | from the side with the space it reaches, and from above with its reach |
 
 Motors, gearboxes and the robots that come with the program are shown at once; other robots after you download them. The reach of a robot is measured to the middle of its wrist or to its flange, as its maker gives it; for Universal Robots it is the ball about the shoulder. Connectors, brakes and adapters are not drawn.
