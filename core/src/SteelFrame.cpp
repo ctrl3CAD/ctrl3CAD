@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <numeric>
 
 #include "ctrl3d/core/SteelJointModel.h"
@@ -300,6 +301,10 @@ struct Action {
     double chord = 0.0;          // kN pressing the rafters by the ridge, as chords of the roof's girder
     double foot = 0.0;           // kN along the hall at the columns' feet
     double psi = 0.0;            // ψ0
+    // For FrameStatics.
+    int blows = 0;
+    double inside = 0.0, across = 0.0, along = 0.0;
+    bool braced = false;
 };
 
 }  // namespace
@@ -391,7 +396,7 @@ PortalFrame PortalFrame::settled() const {
     return out;
 }
 
-std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
+std::optional<PortalCheck> checkPortal(const PortalFrame& given, FrameStatics* statics) {
     const PortalFrame f = given.settled();
     const auto column = rolled(f.columnKind, f.columnSize, f.grade), rafter = rolled(f.rafterKind, f.rafterSize, f.grade);
     const auto inner = f.aisles > 1 ? rolled(f.innerKind, f.innerSize, f.grade) : std::nullopt;
@@ -558,6 +563,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
                             return pressed(p, (way < eAcross / 10.0 ? corner * a[0] + (1.0 - corner) * a[1] : flatFar(way, a[2])) - inside);
                         });
                         wind.push_back({"W" + std::to_string(wind.size() + 1), std::string("wind on the roof's ") + (left ? "low" : "high") + " eaves: the roof " + (near ? "pressed" : "sucked") + ", " + (blown ? "pressure" : "suction") + " inside", std::move(load)});
+                        wind.back().blows = left ? 1 : -1, wind.back().inside = inside;
                     }
                 }
         }
@@ -591,6 +597,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
                         });
                         const std::string words = std::string("wind from the ") + (left ? "left" : "right") + ": the roof's near side " + (near ? "pressed" : "sucked") + ", its far side " + (far ? "pressed" : "sucked") + ", " + (blown ? "pressure" : "suction") + " inside";
                         wind.push_back({"W" + std::to_string(wind.size() + 1), words, std::move(load)});
+                        wind.back().blows = left ? 1 : -1, wind.back().inside = inside;
                     }
                 }
             }
@@ -613,6 +620,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
             });
             const std::string words = std::string("wind along the ridge, ") + (blown ? "pressure" : "suction") + " inside";
             wind.push_back({"W" + std::to_string(wind.size() + 1), words, load});
+            wind.back().blows = 2, wind.back().inside = inside;
             if (f.bracedColumn <= 0.0 && f.bracedRafter <= 0.0 && f.bracedFoot <= 0.0) continue;
             // In a braced bay: the frame the wind comes to is pulled up at its columns while its
             // rafters are pressed, the next one the other way round.
@@ -621,6 +629,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
                 for (const int node : {plain.leftEaves, plain.rightEaves}) more.nodes[static_cast<std::size_t>(node)][1] += way * f.bracedColumn * 1000.0;
                 for (const int node : plain.valleys) more.nodes[static_cast<std::size_t>(node)][1] += way * f.bracedInner * 1000.0;
                 wind.push_back({"W" + std::to_string(wind.size() + 1), words + (way > 0.0 ? ", the bracing lifting the columns" : ", the bracing pressing the columns"), std::move(more), way > 0.0 ? f.innerFoot : 0.0, way * f.bracedRafter, way > 0.0 ? f.bracedFoot : 0.0});
+                wind.back().blows = 2, wind.back().inside = inside, wind.back().braced = true;
             }
         }
     }
@@ -670,6 +679,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
         }
     }
     // --- An earthquake: lateral forces by the frame's own shape as it sways (4.3.3.2) --------------
+    FrameLoad push = plain.frame.noLoad();
     if (f.quake.ground > 0.0) {
         c.spectrum = quakeSpectrum(f.quake);
         std::vector<double> weighs(count);   // N/mm of each bar
@@ -696,7 +706,6 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
         c.quakeShare = 1.0 + 0.6 * std::max(0.0, 0.5 - 1.0 / f.bays);
         c.quakeWeight = all / 1000.0;
         c.quakeForce = c.spectrum.design(c.period) * c.quakeWeight * c.quakeShare;
-        FrameLoad push = plain.frame.noLoad();
         for (std::size_t i = 0; i < count; ++i) push.bars[i] = {c.quakeForce * 1000.0 * weighs[i] * moveOf(i) / wu, 0.0};
         shaken(push, c.quakeForce * 1000.0 * beside * hungMove / wu);
         const auto moved = plain.frame.solve(push);
@@ -710,6 +719,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
             for (const int node : {plain.leftEaves, plain.rightEaves}) load.nodes[static_cast<std::size_t>(node)][1] += along * f.quakeColumn * 1000.0;
             for (const int node : plain.valleys) load.nodes[static_cast<std::size_t>(node)][1] += along * f.quakeInner * 1000.0;
             quake.push_back({"E" + std::to_string(quake.size() + 1), text, std::move(load), along > 0.0 ? along * f.quakeInner * f.spacing / f.eaves : 0.0, std::fabs(along) * f.quakeRafter, along > 0.0 ? along * f.quakeColumn * f.spacing / f.eaves : 0.0});
+            quake.back().across = across, quake.back().along = along;
         };
         for (const double way : {1.0, -1.0}) {
             if (way < 0.0 && !lopsided) continue;
@@ -807,9 +817,41 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
         }
     }
 
-    // --- The imperfect frames, leaning and bowed one way and the other -------------------------
+    // 5.3.2 (5.5): the initial sway.
     const double alphaH = std::clamp(2.0 / std::sqrt(f.eaves / 1000.0), 2.0 / 3.0, 1.0), alphaM = std::sqrt(0.75);
     c.sway0 = alphaH * alphaM / 200.0;
+    // --- The same for another program ------------------------------------------------------------
+    const auto tell = [&] {
+        FrameStatics& out = *statics;
+        out = {};
+        out.frame = plain.frame, out.members = plain.members, out.push = push, out.sway = c.sway0;
+        for (const Piece& p : plain.pieces) out.bars.push_back({p.member, std::min(p.from, p.to), std::max(p.from, p.to), p.deep, p.section.A * 7.85e-6 * kGravity * 1.1});
+        std::map<const Action*, int> number;
+        const auto take = [&](const Action& a, char group) {
+            number[&a] = static_cast<int>(out.actions.size());
+            FrameStatics::Action one;
+            one.symbol = a.symbol, one.text = a.text, one.group = group, one.load = a.load;
+            one.blows = a.blows, one.inside = a.inside, one.braced = a.braced, one.across = a.across, one.along = a.along;
+            if (group == 'A' && &a == &hits.back()) one.force = vehicle.force, one.height = hitAt;
+            out.actions.push_back(std::move(one));
+        };
+        take(dead[0], 'G');
+        if (f.services > 0.0) take(services, 'g');
+        if (f.imposed > 0.0) take(imposed, 'Q');
+        for (const auto& [group, all] : {std::pair{'S', &snow}, std::pair{'W', &wind}, std::pair{'C', &crane}, std::pair{'T', &heat}, std::pair{'E', &quake}, std::pair{'A', &hits}})
+            for (const Action& a : *all) take(a, group);
+        for (const Mix& mix : mixes) {
+            FrameStatics::Mix one{{}, mix.service, mix.accident};
+            for (const auto& [factor, action] : mix.parts) one.parts.push_back({factor, number.at(action)});
+            out.mixes.push_back(std::move(one));
+        }
+    };
+    if (statics != nullptr) {
+        tell();
+        if (heat.empty()) return c;
+    }
+
+    // --- The imperfect frames, leaning and bowed one way and the other -------------------------
     const auto bowOf = [](char curve) { return curve == '0' ? 350.0 : curve == 'a' ? 300.0 : curve == 'b' ? 250.0 : curve == 'c' ? 200.0 : 150.0; };
     c.bowColumn = f.eaves / bowOf(column->curveY);
     c.bowRafter = rafterLength / bowOf(rafter->curveY);
@@ -944,6 +986,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
                 leads.parts.push_back({gQ, &t});
                 mixes.push_back(std::move(beside)), mixes.push_back(std::move(leads));
             }
+        if (statics != nullptr) return tell(), c;
         for (std::size_t i = before; i < mixes.size(); ++i)
             if (!work(i)) return c;
     }

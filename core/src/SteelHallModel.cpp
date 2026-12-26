@@ -1064,23 +1064,33 @@ std::vector<double> wallNodes(const HallBracing& b, const Braced& f) {
     }
     return tiers;
 }
-// The crosses of a wall one over the other; a lean-to's strut goes across between two of them.
+// The struts across a braced bay under the one at the eaves: between two crosses one over the other, which
+// push there, and where a lean-to's crosses end.
+std::vector<double> wallStruts(const HallBracing& b, const Braced& f) {
+    std::vector<double> out;
+    if (f.strut > 0.0) out.push_back(f.strut);
+    const std::vector<double> tiers = wallNodes(b, f);
+    for (std::size_t i = 1; i + 1 < tiers.size(); ++i)
+        if (f.strut <= 0.0 || std::fabs(tiers[i] - f.strut) > 1600.0) out.push_back(tiers[i]);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+// The crosses of a wall one over the other, each from one of these struts to the next.
 std::vector<std::vector<double>> wallCrosses(const HallBracing& b, const Braced& f) {
     const std::vector<double> tiers = wallNodes(b, f);
-    if (f.strut <= 0.0) return {tiers};
-    double low = f.strut - 330.0, high = f.strut + 330.0;
-    for (const double at : f.held) {
-        if (std::fabs(low - at) < 390.0) low = at - 390.0;
-        if (std::fabs(high - at) < 390.0) high = at + 390.0;
+    std::vector<std::vector<double>> out;
+    double from = tiers.front();
+    for (const double strut : wallStruts(b, f)) {
+        double low = strut - 330.0, high = strut + 330.0;
+        for (const double at : f.held) {
+            if (std::fabs(low - at) < 390.0) low = at - 390.0;
+            if (std::fabs(high - at) < 390.0) high = at + 390.0;
+        }
+        out.push_back({from, low});
+        from = high;
     }
-    std::vector<double> under, over;
-    for (const double y : tiers) (y < f.strut ? under : over).push_back(y);
-    while (under.size() > 1 && under.back() > low - 900.0) under.pop_back();
-    while (over.size() > 1 && over.front() < high + 900.0) over.erase(over.begin());
-    under.push_back(low);
-    if (over.empty() || high > over.front() - 200.0) return {under};
-    over.insert(over.begin(), high);
-    return {under, over};
+    if (from <= tiers.back() - 200.0) out.push_back({from, tiers.back()});
+    return out;
 }
 // One bolt through a frame's web, or through the plates on both of its sides where two braced bays meet.
 void throughWeb(BoltSet& ends, const HallBracing& b, const Braced& f, const Vec& head, const Vec& way, double grip, double both) {
@@ -1151,7 +1161,7 @@ bool braceRoof(JointModel& model, const HallBracing& b, const BracingCheck& c, c
 bool braceWall(JointModel& model, const HallBracing& b, const BracingCheck& c, const Braced& f, Document& column, const Transform& columnAt, const std::vector<Transform>& halves, bool fasteners, std::string* error) {
     const RolledDimensions& col = f.col;
     std::vector<double> struts = {f.eaves + col.h / 4.0 * std::tan(f.slope)};        // between the corner's stiffeners
-    if (f.strut > 0.0) struts.push_back(f.strut);
+    for (const double y : wallStruts(b, f)) struts.push_back(y);
     const double webHalf = col.tw / 2.0 + (f.webPlate ? col.tw : 0.0);
     const std::string tube = beamName(b.postKind, b.postSize);
     double apart = 0.0;

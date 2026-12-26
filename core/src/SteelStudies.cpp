@@ -71,6 +71,32 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "none of the bolts and plates tried carries the corner: a deeper haunch"),
     QT_TRANSLATE_NOOP("Joint", "none of the bolts and plates tried carries the ridge: a haunch there"),
     QT_TRANSLATE_NOOP("Joint", "none of the anchors and plates tried carries the base"),
+    // For a program of the user's own (StructuralModel).
+    QT_TRANSLATE_NOOP("Joint", "from the front: %1"),
+    QT_TRANSLATE_NOOP("Joint", "from the back: %1"),
+    QT_TRANSLATE_NOOP("Joint", "an earthquake across the hall"),
+    QT_TRANSLATE_NOOP("Joint", "an earthquake along the hall"),
+    QT_TRANSLATE_NOOP("Joint", "the crane braking along the hall"),
+    QT_TRANSLATE_NOOP("Joint", "wind on the roof's low eaves: the roof %1, %2 inside"),
+    QT_TRANSLATE_NOOP("Joint", "wind on the roof's high eaves: the roof %1, %2 inside"),
+    QT_TRANSLATE_NOOP("Joint", "snow drifted into the valleys between the roofs"),
+    QT_TRANSLATE_NOOP("Joint", "the case G holds the weight of every bar: do not let the program add it again"),
+    QT_TRANSLATE_NOOP("Joint", "the frames' initial sway is not among the loads: %1"),
+    QT_TRANSLATE_NOOP("Joint", "the lean-to is there as the loads it puts on the columns"),
+    QT_TRANSLATE_NOOP("Joint", "the diagonals work in tension alone: let them be calculated so, or leave one of each cross out"),
+    QT_TRANSLATE_NOOP("Joint", "the loads of the roof and walls lie on the frames; the purlins and rails are there to hold them"),
+    QT_TRANSLATE_NOOP("Joint", "every frame has the wind of the most pressed one, behind the gable; wind from the right is only there where the hall is not alike on both sides"),
+    QT_TRANSLATE_NOOP("Joint", "the crane and the vehicle stand at the second frame from the back: move them to look elsewhere"),
+    QT_TRANSLATE_NOOP("Joint", "the floor in the hall stands by itself and is not in the model"),
+    QT_TRANSLATE_NOOP("Joint", "there is no bar of its own in it"),
+    QT_TRANSLATE_NOOP("Joint", "Steel hall"),
+    QT_TRANSLATE_NOOP("Joint", "Portal frame"),
+    QT_TRANSLATE_NOOP("Joint", "Purlin"),
+    QT_TRANSLATE_NOOP("Joint", "Rail"),
+    QT_TRANSLATE_NOOP("Joint", "Bracing post"),
+    QT_TRANSLATE_NOOP("Joint", "Roof diagonal"),
+    QT_TRANSLATE_NOOP("Joint", "Wall diagonal"),
+    QT_TRANSLATE_NOOP("Joint", "Gable post"),
 };
 // What the checks are called; the lookup is by their English text.
 [[maybe_unused]] const char* const kUses[] = {
@@ -306,6 +332,8 @@ public:
     }
     bool hasModel() const override { return true; }
     std::optional<JointModel> model(std::string* error) override { return portalModel(frame, error); }
+    bool hasStructure() const override { return true; }
+    std::optional<StructuralModel> structure(std::string* error) override { return portalStructure(frame, error); }
     bool canDesign() const override { return true; }
     bool design() override {
         const auto found = designPortal(frame);
@@ -538,6 +566,10 @@ bool setField(const SteelField& f, const std::string& text) {
     return false;
 }
 
+std::optional<StructuralModel> SteelStudy::structure(std::string* error) {
+    if (error != nullptr) *error = "there is no bar of its own in it";
+    return std::nullopt;
+}
 std::optional<JointModel> SteelStudy::model(std::string* error) {
     if (error != nullptr) *error = "there is no model of it";
     return std::nullopt;

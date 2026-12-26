@@ -241,8 +241,40 @@ struct PortalCheck {
     std::string refuses;         // why there is no answer: the frame buckles under a combination
     std::vector<std::string> notes;
 };
+// What the frame is calculated with, for a program of the user's own: its bars, every action by itself
+// and how they are combined.
+struct FrameStatics {
+    struct Bar {
+        int member = 0;              // of 'members'
+        double from = 0.0, to = 0.0; // mm along it from its base or its eaves; from < to
+        double deep = 0.0;           // mm, the haunch under it, in its middle
+        double own = 0.0;            // N/mm, its own weight in the action G
+    };
+    struct Action {
+        std::string symbol, text;
+        char group = 'G';            // G, g services, Q people, S, W, C crane, T, E, A
+        FrameLoad load;              // by the bars and nodes of 'frame'
+        int blows = 0;               // the wind: 1 from the left, -1 from the right, 2 along the hall
+        double inside = 0.0;         // its cpi
+        bool braced = false;         // another one with what the hall's bracing adds
+        double across = 0.0, along = 0.0;   // an earthquake: so much of 'push' and of the one along the hall
+        double force = 0.0, height = 0.0;   // kN, mm: a vehicle along the hall into the left column
+    };
+    struct Mix {
+        std::vector<std::pair<double, int>> parts;   // factor, action
+        bool service = false, accident = false;
+    };
+    PlaneFrame frame;
+    std::vector<Bar> bars;
+    std::vector<FrameMember> members;
+    std::vector<Action> actions;
+    FrameLoad push;                  // an earthquake's across the hall, design
+    std::vector<Mix> mixes;
+    double sway = 0.0;               // φ, the initial sway, that is not in the actions
+};
 // Nothing for a frame that makes no sense (an unknown section, no height, a slope over 45°...).
-std::optional<PortalCheck> checkPortal(const PortalFrame& frame);
+// With 'statics' that is all it finds: the check is then not complete.
+std::optional<PortalCheck> checkPortal(const PortalFrame& frame, FrameStatics* statics = nullptr);
 
 // The lightest sections of the frame's own kinds that carry it, the haunch as deep as the rafter
 // and a tenth of the span long; nothing when none of them does.

@@ -46,6 +46,8 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Crane runways with fatigue, tube trusses and joints, beams on concrete walls, stairs and platforms on their own.
 - NC files (DSTV) of bars and plates, and wrap-around templates for round tubes.
 - IFC4 export for architects and structural engineers.
+- A hall or a frame as a structural model (IFC4) for a structural program: bars, hinges, supports, load cases and combinations.
+- A hall's wall with several crosses over one another has a strut between them; without it the columns between two naves were bent.
 
 ### Drawings
 - Drawings as documents (`*.ctrl3ddrw`) with sheets by ISO, ASME, DIN, STN and JIS; output to PDF, DXF, DWG, SVG and paper.

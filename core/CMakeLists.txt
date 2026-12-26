@@ -46,6 +46,7 @@ add_library(ctrl3d_core STATIC
   src/SteelHallModel.cpp
   src/SteelPartModels.cpp
   src/SteelStudies.cpp
+  src/StructuralModel.cpp
   src/StudyParts.cpp
   src/StudyHall.cpp
   src/Piping.cpp

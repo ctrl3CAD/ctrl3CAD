@@ -12,6 +12,7 @@
 #include "ctrl3d/core/Bill.h"
 #include "ctrl3d/core/JointReport.h"
 #include "ctrl3d/core/SteelJointModel.h"
+#include "ctrl3d/core/StructuralModel.h"
 
 namespace ctrl3d::core {
 
@@ -52,6 +53,9 @@ public:
     virtual std::optional<JointReport> report(const Translate& translate = {}) = 0;
     virtual bool hasModel() const { return false; }
     virtual std::optional<JointModel> model(std::string* error = nullptr);
+    // Its bars, supports and loads for a program of the user's own.
+    virtual bool hasStructure() const { return false; }
+    virtual std::optional<StructuralModel> structure(std::string* error = nullptr);
     // What the bill of its model needs that the model does not hold (a slab's mesh, a fire's paint).
     virtual std::vector<BillLine> bill() { return {}; }
     // Finds sizes that carry it; false when none do.
