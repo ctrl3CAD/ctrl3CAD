@@ -238,6 +238,7 @@ TEST_CASE("The structural model as an IFC file", "[structural][ifc]") {
     REQUIRE(geom::exportStructuralIfc(*model, file.string(), error, "2026-01-01T00:00:00"));
     std::ifstream in(file, std::ios::binary);
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close();  // Windows removes no open file
     const auto count = [&](const std::string& what) {
         std::size_t out = 0;
         for (std::size_t at = 0; (at = text.find("=" + what + "(", at)) != std::string::npos; ++at) ++out;
