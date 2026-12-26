@@ -1961,7 +1961,7 @@ struct Server::Impl {
                           {"close_corners", {{"type", "boolean"}}},
                           {"start", {{"type", "number"}}},
                           {"end", {{"type", "number"}}}},
-                         {"height"}),
+                         json::array()),
             [this](const json& args) {
                 const auto point = [&](const char* key) {
                     if (!args.contains(key) || !args[key].is_array() || args[key].size() != 2 ||

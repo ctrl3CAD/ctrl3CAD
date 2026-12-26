@@ -99,6 +99,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 ### Fixes
 - Drawings: of circles about one centre each dimension shows its own diameter; before, a second one could show the size of the first.
 - Drawings: threads repeated by a pattern or a mirror are drawn, and Auto Dimension calls them by the thread (6× M6). It puts the diameters where they cover least.
+- An assembly with a robot can be moved to another folder or computer and the robot still moves.
 - MCP: a missing argument is named.
 - Suppressing the only wall a mirror or pattern repeated no longer crashes the program.
 - The server's answers are no longer broken by a note of the geometry kernel at STEP export.

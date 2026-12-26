@@ -729,7 +729,19 @@ std::vector<PlacedRobot> robotsOf(const core::Document& assembly) {
     std::vector<PlacedRobot> out;
     for (const auto& [key, value] : assembly.properties()) {
         if (key.rfind(kRobotProperty, 0) != 0) continue;
-        if (auto r = placedRobotFromText(value)) out.push_back(*r);
+        auto r = placedRobotFromText(value);
+        if (!r) continue;
+        // Its files lie by its links' meshes, which the assembly finds from where it is itself: the
+        // folder written down is the one it was made in, on another computer perhaps.
+        for (const core::ComponentId link : r->links) {
+            const core::Component* c = assembly.findComponent(link);
+            std::error_code ec;
+            if (c != nullptr && !c->path.empty() && fs::is_regular_file(pathOf(c->path).parent_path() / "robot.json", ec)) {
+                r->folder = utf8Of(pathOf(c->path).parent_path());
+                break;
+            }
+        }
+        out.push_back(std::move(*r));
     }
     return out;
 }

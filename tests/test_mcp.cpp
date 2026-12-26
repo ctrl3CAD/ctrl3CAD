@@ -3844,6 +3844,23 @@ TEST_CASE("broken-out sections through the server") {
     CHECK(removed["sheets"][0]["lines"].get<std::size_t>() == lines);
 }
 
+TEST_CASE("a robot in an assembly moved to another folder still moves", "[robot]") {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "ctrl3d_moved_cell", here = root / "here", there = root / "there";
+    fs::remove_all(root);
+    fs::create_directories(here);
+    Server server;
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "save_document", {{"path", (here / "cell.ctrl3dasm").string()}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (here / "robots").string()}});
+    call(server, "save_document", {{"path", (here / "cell.ctrl3dasm").string()}});
+    fs::rename(here, there);
+    call(server, "open_document", {{"path", (there / "cell.ctrl3dasm").string()}});
+    const json moved = call(server, "robot_move", {{"name", "R1"}, {"axes", {10, -80, 100, 0, 0, 0}}});
+    CHECK(moved["axes"].size() == 6);
+    fs::remove_all(root);
+}
+
 TEST_CASE("circles about one centre keep their own diameters, and repeated threads are drawn and named", "[drawing]") {
     Server server;
     const auto sketch = [&](const json& args) { return call(server, "add_sketch", args)["id"]; };
