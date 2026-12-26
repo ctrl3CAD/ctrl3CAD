@@ -1,3 +1,4 @@
+#include "MeshDrawing.h"
 #include "ctrl3d/geom/DrawingModel.h"
 
 #include <algorithm>
@@ -536,6 +537,7 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                     }
                 }
                 made.whole = std::move(solids.whole);
+                made.meshes = std::move(solids.meshes);
                 made.threads = std::move(solids.threads);
                 made.components = solids.components;
                 made.properties = document.properties();
@@ -604,7 +606,7 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 made.error = "a drawing cannot show a drawing";
             }
         }
-        if (made.error.empty() && made.shape.isNull()) {
+        if (made.error.empty() && made.shape.isNull() && made.meshes.empty()) {
             made.error = "the model has no body to show";
         }
     }
@@ -633,6 +635,7 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
             }
         };
         add(path, 0);
+        if (!made.meshes.empty()) print << "meshes=1;";
         made.fingerprint = print.str();
     }
     return m_models[source] = std::move(made);
@@ -891,8 +894,8 @@ void DrawingBuilder::prefetchProjections(const core::Drawing& drawing, std::size
             continue;
         }
         const Model& found = model(source);  // files are read here, one after another
-        if (found.shape.isNull()) {
-            continue;
+        if (found.shape.isNull() || !found.meshes.empty()) {
+            continue;  // one with meshes is worked out when it is drawn
         }
         const double extent = std::max(m_kernel.extent(found.shape), 1.0);
         const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
@@ -984,7 +987,7 @@ void DrawingBuilder::prefetchProjections(const core::Drawing& drawing, std::size
 
 const ProjectedView* DrawingBuilder::projection(const std::string& source, const core::ViewOrientation& orientation) {
     const Model& found = model(source);
-    if (found.shape.isNull()) {
+    if (found.shape.isNull() && found.meshes.empty()) {
         return nullptr;
     }
     const std::string key = keyOf(source, orientation);
@@ -992,16 +995,28 @@ const ProjectedView* DrawingBuilder::projection(const std::string& source, const
     if (at == m_projections.end()) {
         // Curves to within a hundredth of a millimetre of the model, whatever the scale: a
         // drawing at 5:1 still shows them smooth.
-        const double extent = std::max(m_kernel.extent(found.shape), 1.0);
+        const double extent = found.shape.isNull() ? 1.0 : std::max(m_kernel.extent(found.shape), 1.0);
         const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
         const std::string file = cacheFile(found, key, tolerance);
         if (auto kept = readCached(file)) {
             ++m_fromCache;
             at = m_projections.emplace(key, std::move(*kept)).first;
         } else {
-            at = m_projections.emplace(key, m_kernel.projectEdges(found.shape, orientation.eye, orientation.right, true, true,
-                                                                  tolerance))
-                     .first;
+            ProjectedView seen;
+            if (!found.shape.isNull()) {
+                seen = m_kernel.projectEdges(found.shape, orientation.eye, orientation.right, true, true, tolerance);
+            }
+            if (!found.meshes.empty()) {
+                std::vector<float> solids;
+                if (!found.shape.isNull()) {
+                    const Mesh covering = m_kernel.tessellate(found.shape);
+                    for (const std::uint32_t corner : covering.indices) {
+                        solids.insert(solids.end(), {covering.positions[corner * 3], covering.positions[corner * 3 + 1], covering.positions[corner * 3 + 2]});
+                    }
+                }
+                drawMeshes(seen, found.meshes, solids, orientation);
+            }
+            at = m_projections.emplace(key, std::move(seen)).first;
             writeCached(file, at->second);
         }
     }
