@@ -3882,6 +3882,7 @@ TEST_CASE("circles about one centre keep their own diameters, and repeated threa
     call(server, "export_drawing", {{"path", svg.string()}});
     std::ifstream in(svg);
     const std::string written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close();
     for (const char* number : {"80<", "52<", "36<", "M6<"}) {
         INFO(number);
         const auto first = written.find(number);
