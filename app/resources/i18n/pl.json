@@ -5875,5 +5875,7 @@
  "Input speed": "Prędkość wejściowa",
  "The library does not say how big it is.": "Biblioteka nie podaje wymiarów tego produktu.",
  "Download it to turn its model and to see its drawing.": "Pobierz, aby obracać model i zobaczyć jego rysunek.",
- "3D Model": "Model 3D"
+ "3D Model": "Model 3D",
+ "Rated power": "Moc znamionowa",
+ "Rated current": "Prąd znamionowy"
 }

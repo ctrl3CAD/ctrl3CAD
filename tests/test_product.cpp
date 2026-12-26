@@ -58,7 +58,55 @@ bool has(const std::vector<double>& all, double value, double off = 0.01) {
     return std::any_of(all.begin(), all.end(), [&](double each) { return std::abs(each - value) < off; });
 }
 
+// A motor of two mountings, as WEG and NORD give theirs.
+const char* const kIec = R"({"maker":"Maker","source":"s","motors":[{"name":"M 132","type":"induction","power":7.5,"rated_torque":48.9,"peak_torque":122,"rated_speed":1465,"inertia":0.0563,"rated_current":14.6,"forms":[
+    {"name":"B3","size":{"frame":272,"body_length":409,"shaft_height":132,"foot_across":216,"foot_along":178,"foot_from_shaft":89,"foot_hole":12,"box_height":220,"foot_width":248,"foot_pad":45.5,"foot_thickness":16,
+     "shaft":38,"shaft_length":80,"key_width":10,"key_height":8,"key_over":41,"shaft_thread":12,"shaft_thread_depth":28}},
+    {"name":"B5","size":{"frame":272,"body_length":409,"flange_round":300,"pilot":230,"pilot_height":4,"bolt_circle":265,"hole":15,"flange_thickness":20,"box_height":220,"shaft":38,"shaft_length":80,"key_width":10,"key_height":8,"key_over":41}}]}]})";
+
 }  // namespace
+
+TEST_CASE("An IEC motor with feet or a flange", "[product][drawing]") {
+    const Folder folder("ctrl3d_product_iec");
+    const auto catalogue = io::readDrives(kIec);
+    REQUIRE(catalogue);
+    CHECK(catalogue->motors.at(0).power == 7.5);
+    CHECK(catalogue->motors.at(0).ratedCurrent == 14.6);
+    const auto products = core::driveProducts(*catalogue);
+    REQUIRE(products.size() == 2);
+    CHECK(products[0].name == "M 132 B3");
+    CHECK(products[1].name == "M 132 B5");
+    CHECK(products[1].motor == 1);
+    const auto kernel = geom::createKernel();
+    geom::DrawingBuilder builder(*kernel, load);
+    std::string error;
+    for (const core::DriveProduct& each : products) {
+        INFO(each.name);
+        const auto part = core::drivePart(each.shape, each.name);
+        REQUIRE(part);
+        const std::string file = (folder.path / (each.name + ".ctrl3d")).string();
+        REQUIRE(io::save(*part, file, error));
+        const core::Document sheet = geom::driveDrawing(builder, file, each.shape);
+        const auto all = values(sheet.drawing());
+        const bool feet = each.shape.feet();
+        for (const double value : feet ? std::vector<double>{489, 80, 178, 89, 216, 248, 132, 220, 38, 272} : std::vector<double>{489, 80, 20, 4, 230, 300, 15, 220, 38, 272}) {
+            INFO(value);
+            CHECK(has(all, value));
+        }
+        CHECK(builder.draw(sheet.drawing(), 0).lost.empty());
+        if (!kernel->isExact()) continue;
+        const auto built = geom::buildModel(*kernel, *part);
+        CHECK(built.errors.empty());
+        const auto mesh = kernel->tessellate(built.shape);
+        REQUIRE_FALSE(mesh.positions.empty());
+        double low[3] = {1e9, 1e9, 1e9}, high[3] = {-1e9, -1e9, -1e9};
+        for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3)
+            for (std::size_t k = 0; k < 3; ++k) low[k] = std::min(low[k], double(mesh.positions[i + k])), high[k] = std::max(high[k], double(mesh.positions[i + k]));
+        CHECK(low[1] == Approx(feet ? -132.0 : -150.0).margin(0.3));  // on the floor, nothing under it
+        CHECK(high[1] == Approx(220.0).margin(0.01));
+        CHECK(high[2] - low[2] == Approx(489.0).margin(0.01));
+    }
+}
 
 TEST_CASE("A drive's model is made by its maker's dimension sheet", "[product]") {
     const auto catalogue = io::readDrives(kDrives);

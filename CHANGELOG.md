@@ -94,6 +94,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 ### Library and render
 - Library to Download: robots, motors and gearboxes with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
 - Every product of the library has a 3D model to turn and a drawing with its main dimensions; motors and gearboxes go into an assembly as parts (MCP `library_product`).
+- IEC motors in the library, with feet (B3) or a flange (B5): one motor in the list for each mounting.
 - Drive Sizing chooses from the downloaded motors and gearboxes.
 - My parts: parts and bodies of your own in the library, in categories.
 - Render with a choice of lights and backgrounds, a transparent one too, glass, and a better smoothing of the grain.

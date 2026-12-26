@@ -7725,7 +7725,7 @@ struct Server::Impl {
                 return out;
             });
         add("library_product",
-            "A product of the library as a model and a drawing with its main dimensions: 'name' is a motor's or a gearbox's name as drives.json has it ('1FK7042-2AF71', 'PLE080 i=5') or a "
+            "A product of the library as a model and a drawing with its main dimensions: 'name' is a motor's or a gearbox's name as drives.json has it ('1FK7042-2AF71', 'PLE080 i=5'; a motor with several mountings ends with one: '90 LP/4 B3') or a "
             "robot's id. 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive, made of features by the maker's dimension sheet; an assembly (*.ctrl3dasm) for a robot. "
             "'drawing' saves its sheet: *.ctrl3ddrw (with 'model'), *.pdf, *.svg or *.dxf. Returns its dimensions in mm.",
             objectSchema({{"name", {{"type", "string"}}}, {"packages", {{"type", "string"}}}, {"library", {{"type", "string"}, {"description", "Folder of the robots, as in place_robot"}}}, {"model", {{"type", "string"}}},
@@ -7736,8 +7736,9 @@ struct Server::Impl {
                 const core::DriveShape* shape = nullptr;
                 std::string maker, error;
                 double mass = 0.0;
-                for (const auto& m : catalogue.motors) if (m.name == name) shape = &m.shape, maker = m.maker, mass = m.mass;
-                for (const auto& g : catalogue.gearboxes) if (g.name == name) shape = &g.shape, maker = g.maker, mass = g.mass;
+                const auto products = core::driveProducts(catalogue);
+                for (const auto& each : products)
+                    if (each.name == name) shape = &each.shape, maker = each.maker, mass = each.mass;
                 std::optional<core::Document> model;
                 std::optional<core::robot::RobotModel> robot;
                 json out{{"name", name}};

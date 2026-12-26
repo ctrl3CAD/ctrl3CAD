@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <numbers>
 
 #include "ctrl3d/core/DriveSizing.h"
 
@@ -56,23 +57,94 @@ void square(Sketch& sketch, double side, double corners) {
     sketch.arcs.push_back({{0.0, 0.0}, {-a, -b}, {-b, -a}});
 }
 
+// An IEC motor: its ribbed housing between the end shield and the fan cover, a round flange or feet,
+// the terminal box on top. What its maker does not say is drawn as such motors are made.
+void iecBody(Document& part, const DriveShape& s) {
+    const double r = s.frame / 2.0, core = r * 0.9, plate = s.disc > 0.0 ? (s.plate > 0.0 ? s.plate : s.disc * 0.06) : 0.0;
+    const double cover = std::min(s.body * 0.22, s.frame * 0.5), shield = std::min(s.body * 0.1, s.frame * 0.16);
+    if (s.disc > 0.0) round(part, -plate, plate, s.disc, "Flange");
+    round(part, -plate - shield, shield, 2.0 * core, "End shield");
+    round(part, -s.body, cover, s.frame, "Fan cover");
+    // The ribs: one outline, a tooth to each.
+    Sketch ribs = on(-s.body + cover);
+    constexpr int count = 28;
+    std::vector<Point2> line;
+    for (int i = 0; i < count; ++i) {
+        const double step = 2.0 * std::numbers::pi / count, middle = std::numbers::pi / 2.0 + i * step;
+        const std::pair<double, double> corners[4] = {{-0.30, core}, {-0.16, r * 0.985}, {0.16, r * 0.985}, {0.30, core}};
+        for (const auto& [turn, radius] : corners) line.push_back({radius * std::cos(middle + turn * step), radius * std::sin(middle + turn * step)});
+    }
+    for (std::size_t i = 0; i < line.size(); ++i) ribs.lines.push_back({line[i], line[(i + 1) % line.size()]});
+    made(part, FeatureType::Extrude, std::move(ribs), {{"depth", s.body - cover - plate - shield}}, "Housing");
+    // Wide ones are flat below: nothing reaches under the feet.
+    if (s.feet() && r > s.height) {
+        Sketch under = on(0.0);
+        const Point2 p[4] = {{-s.frame, -s.frame}, {s.frame, -s.frame}, {s.frame, -s.height}, {-s.frame, -s.height}};
+        for (int i = 0; i < 4; ++i) under.lines.push_back({p[i], p[(i + 1) % 4]});
+        made(part, FeatureType::Cut, std::move(under), {{"depth", s.body}}, "Flat below");
+    }
+    if (s.boxHeight > r) {
+        const double w = s.boxWidth > 0.0 ? s.boxWidth : s.frame * 0.62, l = std::min(s.boxLength > 0.0 ? s.boxLength : s.frame * 0.62, s.body - cover - plate), low = r * 0.6;
+        Sketch box;
+        box.plane = SketchPlane::Top;  // x along X, y along -Z
+        box.offset = low;
+        const double from = plate + std::min(shield, std::max(0.0, s.body - cover - plate - l)), half = std::min(w / 2.0, std::sqrt(std::max(0.0, core * core - low * low)) * 1.6);
+        const Point2 p[4] = {{-half, from}, {half, from}, {half, from + l}, {-half, from + l}};
+        for (int i = 0; i < 4; ++i) box.lines.push_back({p[i], p[(i + 1) % 4]});
+        made(part, FeatureType::Extrude, std::move(box), {{"depth", s.boxHeight - low}}, "Terminal box");
+    }
+    if (s.feet()) {
+        const double h = s.height, half = (s.footWidth > 0.0 ? s.footWidth : s.footAcross + 3.0 * s.footHole) / 2.0;
+        const double pad = s.footPad > 0.0 ? s.footPad : (half - s.footAcross / 2.0) * 2.2, thick = s.footThickness > 0.0 ? s.footThickness : h * 0.11;
+        const double length = s.footLength > s.footAlong ? s.footLength : s.footAlong + 2.6 * s.footHole, from = s.footFrom - (length - s.footAlong) / 2.0;
+        Sketch feet = on(-from - length);
+        for (const double side : {-1.0, 1.0}) {
+            const Point2 p[6] = {{side * half, -h}, {side * (half - pad), -h}, {side * r * 0.52, -r * 0.68}, {side * r * 0.72, -r * 0.44}, {side * (half - pad * 0.62), -h + thick}, {side * half, -h + thick}};
+            for (int i = 0; i < 6; ++i) feet.lines.push_back({p[i], p[(i + 1) % 6]});
+        }
+        made(part, FeatureType::Extrude, std::move(feet), {{"depth", length}}, "Feet");
+        Sketch holes;
+        holes.plane = SketchPlane::Top;
+        holes.offset = -h + thick;
+        for (const double x : {-s.footAcross / 2.0, s.footAcross / 2.0})
+            for (const double y : {s.footFrom, s.footFrom + s.footAlong}) holes.circles.push_back({{x, y}, s.footHole / 2.0});
+        made(part, FeatureType::Cut, std::move(holes), {{"depth", thick}}, "Foot holes");
+    }
+}
+
 }  // namespace
+
+std::vector<DriveProduct> driveProducts(const DriveCatalogue& catalogue) {
+    std::vector<DriveProduct> out;
+    for (std::size_t i = 0; i < catalogue.motors.size(); ++i) {
+        const CatalogueMotor& m = catalogue.motors[i];
+        if (m.forms.empty()) out.push_back({m.name, m.maker, m.mass, m.shape, i + 1, 0});
+        for (const auto& [form, shape] : m.forms) out.push_back({m.name + " " + form, m.maker, m.mass, shape, i + 1, 0});
+    }
+    for (std::size_t i = 0; i < catalogue.gearboxes.size(); ++i) {
+        const CatalogueGearbox& g = catalogue.gearboxes[i];
+        out.push_back({g.name, g.maker, g.mass, g.shape, 0, i + 1});
+    }
+    return out;
+}
 
 std::optional<Document> drivePart(const DriveShape& s, const std::string& name) {
     if (!s.known()) return std::nullopt;
     Document part(DocumentType::Part, name);
     Appearance look;
     // No material: its mass is its maker's word, not that of a full block of its outline.
-    look.color = s.square > 0.0 ? 0xFF43484F : 0xFF8E959C;
+    look.color = s.iec() ? 0xFF4F6B85 : s.square > 0.0 ? 0xFF43484F : 0xFF8E959C;
     part.setAppearance(look);
-    if (s.square > 0.0) {
+    if (s.iec()) {
+        iecBody(part, s);
+    } else if (s.square > 0.0) {
         const double plate = s.plate > 0.0 ? s.plate : s.square * 0.1;
         Sketch flange = on(-plate);
         square(flange, s.square, s.corners);
         made(part, FeatureType::Extrude, std::move(flange), {{"depth", plate}}, "Flange");
         // The body behind it leaves the heads of the screws free.
         const double at = s.circle / 2.0 * std::sqrt(0.5), free = std::max(s.hole * 1.15, s.square * 0.04);
-        const double a = s.square / 2.0, c = s.circle > 0.0 ? std::clamp(at - free, a * 0.5, a) : a * 0.8;
+        const double a = (s.frame > 0.0 ? std::min(s.frame, s.square) : s.square) / 2.0, c = s.circle > 0.0 ? std::clamp(at - free, a * 0.5, a) : a * 0.8;
         Sketch body = on(-s.body);
         const Point2 p[12] = {{-c, -a}, {c, -a}, {c, -c}, {a, -c}, {a, c}, {c, c}, {c, a}, {-c, a}, {-c, c}, {-a, c}, {-a, -c}, {-c, -c}};
         for (int i = 0; i < 12; ++i) body.lines.push_back({p[i], p[(i + 1) % 12]});
@@ -86,10 +158,12 @@ std::optional<Document> drivePart(const DriveShape& s, const std::string& name) 
     if (s.pilotHeight > 0.0) round(part, 0.0, s.pilotHeight, s.pilot, "Centring");
     if (s.collar > s.shaft && s.collarLength > 0.0) round(part, 0.0, s.collarLength, s.collar, "Collar");
     round(part, 0.0, s.shaftLength, s.shaft, "Shaft");
-    if (s.keyWidth > 0.0 && s.keyLength > s.keyWidth && s.keyHeight > 0.0) {
+    // A key whose length is not said takes most of the shaft.
+    const double keyLength = s.keyLength > 0.0 ? s.keyLength : s.shaftLength * 0.8, keyEnd = s.keyLength > 0.0 ? s.keyEnd : s.shaftLength * 0.1;
+    if (s.keyWidth > 0.0 && keyLength > s.keyWidth && s.keyHeight > 0.0) {
         // A round ended key, up from the shaft.
         const double over = s.keyOver > 0.0 ? s.keyOver - s.shaft / 2.0 : s.shaft / 2.0 + s.keyHeight * 0.4;
-        const double end = s.shaftLength - s.keyEnd, r = s.keyWidth / 2.0, from = end - s.keyLength + r, to = end - r;
+        const double end = s.shaftLength - keyEnd, r = s.keyWidth / 2.0, from = end - keyLength + r, to = end - r;
         Sketch key;
         key.plane = SketchPlane::Top;  // x along X, y along -Z
         key.offset = over - s.keyHeight;
@@ -104,7 +178,7 @@ std::optional<Document> drivePart(const DriveShape& s, const std::string& name) 
         Sketch holes = on(0.0);
         for (const double x : {-at, at})
             for (const double y : {-at, at}) holes.circles.push_back({{x, y}, (s.hole > 0.0 ? s.hole : s.thread) / 2.0});
-        const double plate = s.plate > 0.0 ? s.plate : s.square * 0.1;
+        const double plate = s.plate > 0.0 ? s.plate : s.iec() ? s.disc * 0.06 : s.square * 0.1;
         made(part, FeatureType::Cut, std::move(holes), {{"depth", s.hole > 0.0 ? plate : std::max(s.threadDepth, s.thread)}}, "Mounting holes");
     }
     if (s.shaftThread > 0.0 && s.shaftThread < s.shaft) {
