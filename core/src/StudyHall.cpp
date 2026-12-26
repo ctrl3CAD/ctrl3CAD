@@ -164,6 +164,8 @@ public:
     }
     bool hasModel() const override { return true; }
     std::optional<JointModel> model(std::string* error) override { return hallModel(asked(), error); }
+    bool hasStructure() const override { return true; }
+    std::optional<StructuralModel> structure(std::string* error) override { return hallStructure(asked(), error); }
     std::vector<BillLine> bill() override {
         std::vector<BillLine> out;
         const auto c = checkHall(asked());

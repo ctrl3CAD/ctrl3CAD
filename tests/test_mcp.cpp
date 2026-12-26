@@ -6054,6 +6054,18 @@ TEST_CASE("an agent can design a steel hall, its parts and their NC files", "[ha
     // More snow, more use.
     CHECK(call(server, "portal_frame", {{"snow", 2.5}})["worst"].get<double>() > call(server, "portal_frame")["worst"].get<double>());
 
+    // The hall's bars and loads for a structural program.
+    const auto statics = std::filesystem::temp_directory_path() / "ctrl3d_hall_statics.ifc";
+    const json structure = call(server, "steel_hall", {{"structure", statics.string()}})["structure"];
+    CHECK(structure["members"].get<int>() > 300);
+    CHECK(structure["cases"][0]["case"] == "G");
+    CHECK(structure["cases"][0]["up"].get<double>() < -300.0);
+    CHECK(structure["combinations"].get<int>() > 50);
+    CHECK_FALSE(structure["notes"].empty());
+    CHECK(std::filesystem::file_size(statics) > 100000);
+    std::filesystem::remove(statics);
+    CHECK(rpc(server, "tools/call", {{"name", "purlin"}, {"arguments", {{"structure", statics.string()}}}})["result"]["isError"] == true);
+
     // Round braces on a round chord, their sizes as people write them.
     const json round = call(server, "tube_joint", {{"chord", "CHS 114.3 x 6.3"}, {"brace1", "chs 60.3x4"}, {"brace2", "48.3 x 4"}});
     CHECK(round["fields"]["brace2"] == "48.3 x 4");

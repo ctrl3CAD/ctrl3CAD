@@ -42,6 +42,7 @@
 #include "Theme.h"
 #include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/geom/IfcExport.h"
+#include "ctrl3d/geom/IfcStructural.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/JointDrawing.h"
 #include "ctrl3d/geom/NcExport.h"
@@ -157,7 +158,8 @@ void MainWindow::showSteelStructures() {
     wait.setInterval(250);
     auto* withNc = new QCheckBox(tr("With NC files (DSTV)"), &dialog);
     withNc->setToolTip(tr("Beside the model a *.nc1 file of every bar and plate for the saw, the drill line and the plate cutter"));
-    QPushButton design(tr("Find the Sizes")), model(tr("Create 3D Model and Drawing...")), save(tr("Calculation (PDF)...")), bill(tr("Bill and Price..."));
+    QPushButton design(tr("Find the Sizes")), model(tr("Create 3D Model and Drawing...")), save(tr("Calculation (PDF)...")), bill(tr("Bill and Price...")), statics(tr("Structural Model (IFC)..."));
+    statics.setToolTip(tr("Its bars, hinges, supports, load cases and combinations for a structural program, to be calculated there again"));
     bill.setToolTip(tr("Steel, bolts, cladding, concrete and work with your own prices, the bars' cutting plan; saved as an Excel workbook"));
     bool filling = false;
     const auto changed = [&] {
@@ -314,6 +316,8 @@ void MainWindow::showSteelStructures() {
         bill.setVisible(page.study->hasModel());
         bill.setEnabled(page.report.has_value());
         save.setEnabled(page.report.has_value());
+        statics.setVisible(page.study->hasStructure());
+        statics.setEnabled(page.report.has_value());
     };
     const auto put = [&] {
         filling = true;
@@ -326,7 +330,7 @@ void MainWindow::showSteelStructures() {
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    for (QPushButton* each : {&design, &model, &save, &bill}) {
+    for (QPushButton* each : {&design, &model, &save, &bill, &statics}) {
         buttons->addButton(each, QDialogButtonBox::ActionRole);
         each->setAutoDefault(false);  // Enter in a field must not start them
     }
@@ -391,6 +395,32 @@ void MainWindow::showSteelStructures() {
         if (!ok) return failed(tr("Calculation"), error);
         QDesktopServices::openUrl(QUrl::fromLocalFile(file));
     });
+    connect(&statics, &QPushButton::clicked, &dialog, [&] {
+        refresh();
+        if (!current().report) return;
+        std::string error;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        auto structure = current().study->structure(&error);
+        QApplication::restoreOverrideCursor();
+        const QString title = tr("Structural Model");
+        if (!structure) {
+            QMessageBox::warning(&dialog, title, tr("There is no structural model to write: %1").arg(QString::fromStdString(core::jointNote(error, inWindow))));
+            return;
+        }
+        core::nameStructure(*structure, inWindow);
+        QString file = QFileDialog::getSaveFileName(&dialog, title, QDir(start).filePath(QString::fromStdString(structure->name) + QStringLiteral(" - ") + tr("statics") + QStringLiteral(".ifc")), tr("IFC structural model (*.ifc)"));
+        if (file.isEmpty()) return;
+        if (!file.endsWith(QStringLiteral(".ifc"), Qt::CaseInsensitive)) file += QStringLiteral(".ifc");
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool ok = geom::exportStructuralIfc(*structure, file.toStdString(), error);
+        QApplication::restoreOverrideCursor();
+        if (!ok) return failed(title, error);
+        QMessageBox box(QMessageBox::Information, title, tr("Saved: %1").arg(file), QMessageBox::Ok, &dialog);
+        QString more = tr("%1 bars, %2 nodes, %3 load cases, %4 combinations.").arg(structure->members.size()).arg(structure->nodes.size()).arg(structure->cases.size()).arg(structure->combinations.size());
+        for (const std::string& note : structure->notes) more += QStringLiteral("\n• ") + QString::fromStdString(note);
+        box.setInformativeText(more);
+        box.exec();
+    });
     connect(&bill, &QPushButton::clicked, &dialog, [&] {
         refresh();
         if (current().report) showSteelBill(*current().study, &dialog);
@@ -443,7 +473,7 @@ void MainWindow::showSteelStructures() {
     settings.setValue(QStringLiteral("steel/page"), tabs->currentIndex());
     settings.setValue(QStringLiteral("steel/nc"), withNc->isChecked());
     // The buttons live here, not in the dialog.
-    for (QPushButton* each : {&design, &model, &save, &bill}) each->setParent(nullptr);
+    for (QPushButton* each : {&design, &model, &save, &bill, &statics}) each->setParent(nullptr);
     if (made.isEmpty()) return;
     if (isAssembly()) {
         insertComponentFiles({made});

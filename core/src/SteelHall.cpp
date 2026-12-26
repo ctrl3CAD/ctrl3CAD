@@ -709,7 +709,7 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     if (!out.posts.empty()) out.steel += postsAll / static_cast<double>(out.posts.size()) * postMetres * mass(h.post.kind, h.post.size) + 2.0 * static_cast<double>(out.railsAt.size()) * h.frame.width() / 1000.0 * mass(h.rail.kind, h.rail.size);
     const HallBracing& b = h.bracing;
     out.steel += b.braced * (2.0 * b.aisles * b.panels * out.bracing.bars[0].length / 1000.0 * mass(b.roofKind, b.roofSize) + 2.0 * (b.aisles + 1) * b.tiers * out.bracing.bars[2].length / 1000.0 * mass(b.wallKind, b.wallSize) +
-                             b.aisles * (b.panels + 1) * b.spacing / 1000.0 * mass(b.postKind, b.postSize));
+                             (b.aisles * (b.panels + 1) + (b.aisles + 1) * (b.tiers - 1)) * b.spacing / 1000.0 * mass(b.postKind, b.postSize));
     if (out.annex) out.steel += out.annex->steel;
     if (out.annex && out.annex->footing && out.columnFooting && (out.annex->footing->length + out.columnFooting->length) / 2.0 > h.annex.width - 50.0) {
         out.annex->refuses = "the lean-to's blocks run into the hall's: a wider one", out.annex->worst = 99.0;
@@ -792,7 +792,7 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         pulled("Wall diagonals", b.wallKind, b.wallSize, out.bracing.bars[2], b.braced * 2.0 * (b.aisles + 1) * b.tiers * out.bracing.bars[2].length / 1000.0);
         const BracingBar& strut = out.bracing.bars[1].use > out.bracing.bars[3].use ? out.bracing.bars[1] : out.bracing.bars[3];
         if (const auto m = checkMember(b.postKind, b.postSize, b.grade, {.N = std::max(-strut.force, 0.001), .LcrY = b.spacing, .LcrZ = b.spacing}))
-            stands("Posts and eaves struts", b.postKind, b.postSize, b.grade, strut.use, -strut.force, waysOf(*m), 0.0, 0.0, b.braced * b.aisles * (b.panels + 1) * b.spacing / 1000.0);
+            stands("Posts and eaves struts", b.postKind, b.postSize, b.grade, strut.use, -strut.force, waysOf(*m), 0.0, 0.0, b.braced * (b.aisles * (b.panels + 1) + (b.aisles + 1) * (b.tiers - 1)) * b.spacing / 1000.0);
     }
     return out;
 }

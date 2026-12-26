@@ -34,6 +34,7 @@
 #include "ctrl3d/io/SignalFiles.h"
 #include "ctrl3d/core/VirtualDrive.h"
 #include "ctrl3d/geom/IfcExport.h"
+#include "ctrl3d/geom/IfcStructural.h"
 #include "ctrl3d/geom/StepImport.h"
 #include "ctrl3d/geom/Weldment.h"
 #include "ctrl3d/geom/Commissioning.h"
@@ -4518,6 +4519,10 @@ struct Server::Impl {
                 about += " 'bill' (a path *.xlsx, or \"\" for the answer alone) counts what the structure takes and costs: bars cut out of the 'stock' [mm...] lengths they are sold in (each profile in the one that wastes least), plates, bolts, cladding, concrete, reinforcement, work, by 'prices' of a unit {" + kinds +
                          "; vat %, stock [mm], plates_waste %, coating 0 none 1 paint 2 galvanizing, currency}: none are known, give them.";
             }
+            if (made->hasStructure()) {
+                properties["structure"] = {{"type", "string"}};
+                about += " 'structure' (a path *.ifc) writes its bars, hinges, supports, load cases and combinations as an IFC4 structural analysis model for a structural program to calculate again.";
+            }
             about += " 'report' writes the calculation as a PDF. Fields:";
             for (const core::SteelField& f : made->fields()) {
                 json one;
@@ -4552,7 +4557,7 @@ struct Server::Impl {
                 for (auto& each : core::steelStudies())
                     if (id == each->id()) study = std::move(each);
                 // A misspelt field would leave its usual value in the calculation without a word.
-                std::set<std::string> known = {"report", "project", "author", "design", "model_folder", "drawing", "nc", "bill", "prices"};
+                std::set<std::string> known = {"report", "project", "author", "design", "model_folder", "drawing", "nc", "bill", "prices", "structure"};
                 for (const core::SteelField& f : study->fields()) known.insert(f.id);
                 for (const auto& [name, value] : args.items())
                     if (!known.contains(name)) throw ParamError("'" + name + "' is no field of this tool");
@@ -4579,6 +4584,22 @@ struct Server::Impl {
                 }
                 if (study->hasModel()) withJointModel(out, args, report, [&](double, std::string* why) { return study->model(why); });
                 else withJointModel(out, args, report);
+                if (args.contains("structure")) {
+                    if (!study->hasStructure()) throw ToolError("This calculation has no bars of its own to export");
+                    std::string error;
+                    const auto structure = study->structure(&error);
+                    if (!structure) throw ToolError("There is no structure to export: " + error);
+                    const std::string path = args["structure"].is_string() ? args["structure"].get<std::string>() : std::string();
+                    if (path.empty()) throw ParamError("'structure' must be the path of an *.ifc file");
+                    if (!geom::exportStructuralIfc(*structure, path, error)) throw ToolError("Writing the IFC file failed: " + error);
+                    json cases = json::array();
+                    for (const auto& each : structure->cases) {
+                        const auto sum = structure->total(each);
+                        const auto kN = [](double v) { return std::round(v / 100.0) / 10.0; };
+                        cases.push_back({{"case", each.symbol}, {"what", each.text}, {"across", kN(sum[0])}, {"up", kN(sum[1])}, {"along", kN(sum[2])}});
+                    }
+                    out["structure"] = {{"path", path}, {"nodes", structure->nodes.size()}, {"members", structure->members.size()}, {"cases", std::move(cases)}, {"combinations", structure->combinations.size()}, {"notes", structure->notes}};
+                }
                 if (args.contains("bill")) {
                     if (!study->hasModel()) throw ToolError("This calculation has no model to count");
                     out["bill"] = billJson(*study, args);

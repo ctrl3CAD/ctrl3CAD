@@ -66,4 +66,17 @@ Joints to EN 1993-1-8, each with its check by failure mode, a report in PDF, a 3
 
 **File > Export IFC** writes a part or an assembly as an IFC4 building model (ISO 16739-1) for architects and structural engineers. Pieces of halls and other steel structures are what they are: columns, beams, purlins, braces, plates, bolts, anchors, footings, slabs, cladding, gates and windows. Bars carry their section with its sizes, steel, axis, length and mass. Other parts go as general elements with their shape. Over MCP: `export_ifc`.
 
-Limits: shapes are triangle meshes, not exact solids; everything is on one storey; loads and releases are not carried over. Structures saved by an older version of the program lack the data that says what each piece is and have to be made again.
+Limits: shapes are triangle meshes, not exact solids; everything is on one storey. Structures saved by an older version of the program lack the data that says what each piece is and have to be made again.
+
+## Structural model
+
+In the calculation of a hall or a portal frame, **Structural Model (IFC)** writes the structure for a structural program, to be calculated there again: an IFC4 structural analysis model with
+
+- the bars on their axes with profile, steel and orientation: columns, rafters with their haunches, purlins, wall rails, the bracing's posts and diagonals, the gables' posts;
+- hinges and supports as the calculation takes them;
+- every load case of the report by itself: own weight, services, snow, wind, crane, temperature, earthquake, a vehicle;
+- the combinations of EN 1990 with their factors, for strength, for use and accidental.
+
+The window shows what to keep in mind, and the same text is in the file: the own weight is already in the case G; the diagonals work in tension alone; the initial sway of the frames is not among the loads; a lean-to is there as loads, a floor in the hall is not in the model. Units are metres and newtons, Z points up. Over MCP: `structure` of `steel_hall` and `portal_frame`.
+
+Checked: the bars and loads give the same reactions and moves in a plane calculation as the report. How much of the file a program takes in differs from one to the next: compare the sums of the load cases.
