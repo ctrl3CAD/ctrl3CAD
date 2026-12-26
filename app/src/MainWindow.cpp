@@ -84,6 +84,7 @@
 #include "ctrl3d/io/FreeCadImport.h"
 
 #include "Icons.h"
+#include "LibraryWindow.h"
 #include "DrawingWidget.h"
 #include "NestDialog.h"
 #include <QStackedWidget>
@@ -2410,6 +2411,8 @@ QWidget* MainWindow::buildTaskPane() {
             }
         }
     }
+    m_packageRoot = heading(tr("Downloaded"), QStringLiteral("packages"));
+    refreshPackages();
     m_ownRoot = heading(tr("My parts"), QStringLiteral("own"));
     refreshOwnLibrary();
     // Chapters and groups open as they were left; the first time the
@@ -2418,7 +2421,7 @@ QWidget* MainWindow::buildTaskPane() {
         QTreeWidgetItem* top = m_library->topLevelItem(i);
         const QString key = QStringLiteral("library/open/") + top->data(0, Qt::UserRole + 2).toString();
         // A chapter of groups shows them; one that lists its parts directly stays folded.
-        const bool ofGroups = top == m_ownRoot ||
+        const bool ofGroups = top == m_ownRoot || top == m_packageRoot ||
                               (top->childCount() > 0 && !top->child(0)->data(0, Qt::UserRole + 2).toString().isEmpty());
         top->setExpanded(folded.value(key, ofGroups).toBool());
         for (int k = 0; k < top->childCount(); ++k) {
@@ -2447,7 +2450,9 @@ QWidget* MainWindow::buildTaskPane() {
         const QString piping = item->data(0, Qt::UserRole + 3).toString();
         const QString robot = item->data(0, Qt::UserRole + 4).toString();
         const QString gear = item->data(0, Qt::UserRole + 5).toString();
-        if (!gear.isEmpty()) {
+        if (item->data(0, Qt::UserRole + 6).toBool()) {
+            showDriveSizing();
+        } else if (!gear.isEmpty()) {
             gearDesigner(gear);
         } else if (!robot.isEmpty()) {
             placeRobot(robot);
@@ -2464,6 +2469,10 @@ QWidget* MainWindow::buildTaskPane() {
     auto* buttons = new QVBoxLayout;  // one above the other: the panel is narrow
     buttons->setContentsMargins(4, 0, 4, 4);
     buttons->setSpacing(2);
+    auto* more = new QPushButton(Icons::get("cloud-download"), tr("Library to Download…"), library);
+    more->setToolTip(tr("Robots, motors, gearboxes and more, with their makers' values: searched, downloaded, brought up to date"));
+    connect(more, &QPushButton::clicked, this, &MainWindow::showLibraryWindow);
+    buttons->addWidget(more);
     auto* addFiles = new QPushButton(tr("Add own parts…"), library);
     addFiles->setToolTip(tr("Copies part and solid files into the library, under My parts"));
     connect(addFiles, &QPushButton::clicked, this, [this] { addOwnLibraryParts({}); });
@@ -2532,6 +2541,37 @@ void MainWindow::refreshOwnLibrary() {
         empty->setFlags(Qt::NoItemFlags);
         empty->setData(0, Qt::UserRole, -1);
     }
+}
+
+// The packages of the downloaded library that are on this computer.
+void MainWindow::refreshPackages() {
+    if (m_packageRoot == nullptr) return;
+    qDeleteAll(m_packageRoot->takeChildren());
+    const QString folder = LibraryWindow::folder();
+    for (const ctrl3d::io::Package& p : ctrl3d::io::installedPackages(folder.toStdString())) {
+        const bool robot = p.kind == "robot", drives = p.kind == "drives";
+        if (!robot && !drives) continue;
+        auto* item = new QTreeWidgetItem(m_packageRoot);
+        item->setText(0, QString::fromStdString(p.maker + " " + p.name));
+        item->setData(0, Qt::UserRole, -1);
+        item->setData(0, robot ? Qt::UserRole + 4 : Qt::UserRole + 6, robot ? QVariant(QString::fromStdString(p.id)) : QVariant(true));
+        const QString picture = p.preview.empty() ? QString() : folder + QLatin1Char('/') + QString::fromStdString(p.folder() + "/" + p.preview);
+        item->setIcon(0, QFile::exists(picture) ? QIcon(picture) : Icons::get(robot ? "robot-arm" : "drive-sizing"));
+        item->setToolTip(0, QString::fromStdString(p.summary) + QLatin1Char('\n') + (robot ? tr("Double click to place it") : tr("Double click to size a drive with it")));
+    }
+    m_packageRoot->setHidden(m_packageRoot->childCount() == 0);
+}
+
+void MainWindow::showLibraryWindow() {
+    QStringList own;
+    for (const QString& id : QDir(QStringLiteral(":/robots")).entryList(QDir::Dirs)) own << id;
+    LibraryWindow window(LibraryWindow::folder(), own, this);
+    connect(&window, &LibraryWindow::changed, this, &MainWindow::refreshPackages);
+    connect(&window, &LibraryWindow::place, &window, [this, &window](const QString& robot) {
+        window.accept();
+        placeRobot(robot);
+    });
+    window.exec();
 }
 
 // Copies files into the library; with no files given, asks which.
@@ -2697,6 +2737,15 @@ void MainWindow::showDriveSizing() {
     form->addRow(tr("Diameter of the pulley or pinion:"), diameter);
     form->addRow(tr("Time to reach the speed:"), ramp);
     form->addRow(tr("Safety factor:"), safety);
+    const ctrl3d::core::DriveCatalogue catalogue = ctrl3d::io::driveCatalogue(LibraryWindow::folder().toStdString());
+    auto* from = new QComboBox(&dialog);
+    from->addItem(tr("Typical sizes"));
+    if (!catalogue.motors.empty()) {
+        from->addItem(tr("Downloaded catalogues: %1 motors, %2 gearboxes").arg(catalogue.motors.size()).arg(catalogue.gearboxes.size()));
+        from->setCurrentIndex(1);
+    }
+    from->setToolTip(tr("Catalogues of makers come from the library to download"));
+    form->addRow(tr("Motors:"), from);
     auto* summary = new QLabel(&dialog);
     summary->setWordWrap(true);
     layout->addWidget(summary);
@@ -2709,10 +2758,7 @@ void MainWindow::showDriveSizing() {
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->verticalHeader()->hide();
     layout->addWidget(table, 1);
-    auto* note = new QLabel(tr("A first estimate from typical rated values: a servo motor is held to its rated torque "
-                               "and speed, a stepper motor to half its holding torque and 600 rpm. An inertia ratio "
-                               "above 10 makes a drive hard to tune. Check the choice against the maker's data."),
-                            &dialog);
+    auto* note = new QLabel(&dialog);
     note->setWordWrap(true);
     layout->addWidget(note);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -2751,12 +2797,18 @@ void MainWindow::showDriveSizing() {
                              .arg(need.peakTorque, 0, 'g', 3)
                              .arg(need.speed, 0, 'f', 0)
                              .arg(need.inertia * 1e4, 0, 'g', 3));
-        const std::vector<ctrl3d::core::DriveChoice> choices = ctrl3d::core::driveChoices(need, safety->value());
+        const bool makers = from->currentIndex() == 1;
+        const std::vector<ctrl3d::core::DriveChoice> choices = makers ? ctrl3d::core::driveChoices(need, catalogue, safety->value()) : ctrl3d::core::driveChoices(need, safety->value());
+        note->setText(makers ? tr("By the makers' values: the rated torque carries the load at speed, the peak torque speeds it up, at the rated speed at most. "
+                                  "For a motion that starts and stops all the time check the mean torque in Motion as well, and with the maker which gearbox fits the motor.")
+                             : tr("A first estimate from typical rated values: a servo motor is held to its rated torque "
+                                  "and speed, a stepper motor to half its holding torque and 600 rpm. An inertia ratio "
+                                  "above 10 makes a drive hard to tune. Check the choice against the maker's data."));
         table->setRowCount(static_cast<int>(choices.size()));
         for (int row = 0; row < static_cast<int>(choices.size()); ++row) {
             const ctrl3d::core::DriveChoice& choice = choices[static_cast<std::size_t>(row)];
             const QStringList cells = {
-                QString::fromStdString(choice.motor),
+                QString::fromStdString(choice.maker.empty() ? choice.motor : choice.maker + " " + choice.motor),
                 choice.gearbox.empty() ? tr("none (direct)") : QString::fromStdString(choice.gearbox),
                 QStringLiteral("%1 N·m").arg(choice.motorTorque, 0, 'g', 3),
                 QStringLiteral("%1 %").arg(choice.used * 100.0, 0, 'f', 0),
@@ -2772,6 +2824,7 @@ void MainWindow::showDriveSizing() {
         }
     };
     connect(kind, &QComboBox::currentIndexChanged, &dialog, work);
+    connect(from, &QComboBox::currentIndexChanged, &dialog, work);
     connect(vertical, &QCheckBox::toggled, &dialog, work);
     for (QDoubleSpinBox* box : {torque, inertia, speed, mass, velocity, force, friction, lead, diameter, ramp, safety}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, work);
@@ -2889,6 +2942,9 @@ void MainWindow::buildMenus() {
     QAction* settings = makeAction("settings", "settings", tr("&Settings…"));
     connect(settings, &QAction::triggered, this, &MainWindow::showSettings);
     tools->addAction(settings);
+    QAction* download = makeAction("library-download", "cloud-download", tr("Library to Download…"), tr("Robots, motors, gearboxes and more, with their makers' values: searched, downloaded, brought up to date"));
+    connect(download, &QAction::triggered, this, &MainWindow::showLibraryWindow);
+    tools->addAction(download);
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
     QAction* about = makeAction("about", QString(), tr("&About ctrl3CAD"));

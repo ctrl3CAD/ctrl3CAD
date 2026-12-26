@@ -20,6 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ctrl3d/core/DriveSizing.h"
 #include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
@@ -30,6 +31,7 @@
 #include "ctrl3d/io/GearFiles.h"
 #include "ctrl3d/io/JointFiles.h"
 #include "ctrl3d/core/Robot.h"
+#include "ctrl3d/io/Packages.h"
 #include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
 #include "ctrl3d/core/VirtualDrive.h"
@@ -801,6 +803,12 @@ struct Server::Impl {
         return io::programAxes(document, c.program, c.placed, c.model);
     }
     // The robot library: 'library', else CTRL3D_ROBOTS, else the program's own (its source's in a build).
+    // Where the packages of the library to download are kept.
+    static std::string packagesFolder(const json& args) {
+        if (args.contains("packages") && args["packages"].is_string()) return args["packages"].get<std::string>();
+        if (const char* env = std::getenv("CTRL3D_PACKAGES")) return env;
+        return (std::filesystem::temp_directory_path() / "ctrl3d_packages").string();
+    }
     static std::string robotLibraryFolder(const json& args) {
         if (args.contains("library")) return args["library"].get<std::string>();
         if (const char* env = std::getenv("CTRL3D_ROBOTS")) return env;
@@ -1953,7 +1961,7 @@ struct Server::Impl {
                           {"close_corners", {{"type", "boolean"}}},
                           {"start", {{"type", "number"}}},
                           {"end", {{"type", "number"}}}},
-                         {"height"}),
+                         json::array()),
             [this](const json& args) {
                 const auto point = [&](const char* key) {
                     if (!args.contains(key) || !args[key].is_array() || args[key].size() != 2 ||
@@ -7648,6 +7656,103 @@ struct Server::Impl {
                 }
                 return json{{"robots", list}, {"count", list.size()}};
             });
+        add("library",
+            "The library to download (robots, motors, gearboxes with their makers' values) from a folder that holds it: a clone of the ctrl3CAD-library repository, or the program's "
+            "packages. Without 'install' or 'remove' it lists what fits 'words' (a name, a maker, a value), 'category' (robots, drives) and 'maker': id, name, maker, version, facts, size, and "
+            "whether it is in 'packages' already (installed, newer, available). 'install' [ids] copies those into 'packages', each file checked by its SHA-256; 'remove' [ids] takes them away. "
+            "'packages' is the folder they are kept in (CTRL3D_PACKAGES, else ctrl3d_packages in the temporary folder); place_robot takes '<packages>/robots' as its 'library'.",
+            objectSchema({{"from", {{"type", "string"}, {"description", "Folder with the library's index.json"}}}, {"packages", {{"type", "string"}}}, {"words", {{"type", "string"}}}, {"category", {{"type", "string"}}},
+                          {"maker", {{"type", "string"}}}, {"install", {{"type", "array"}, {"items", {{"type", "string"}}}}}, {"remove", {{"type", "array"}, {"items", {{"type", "string"}}}}}}),
+            [](const json& args) {
+                const std::string packages = packagesFolder(args);
+                std::vector<io::Package> installed = io::installedPackages(packages);
+                std::vector<io::Package> all = installed;
+                json left = json::array();
+                const auto read = [](const std::filesystem::path& path) -> std::optional<std::string> {
+                    std::ifstream in(path, std::ios::binary);
+                    if (!in) return std::nullopt;
+                    return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+                };
+                const auto at = [](const std::string& utf8) { return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())); };
+                const std::string from = args.value("from", std::string());
+                if (!from.empty()) {
+                    const auto text = read(at(from) / "index.json");
+                    std::string error;
+                    const auto index = text ? io::readPackageIndex(*text, &error) : std::nullopt;
+                    if (!index) throw ToolError(text ? "The library cannot be read: " + error : "There is no index.json in " + from);
+                    all = index->packages, left = index->left;
+                }
+                const auto named = [&](const std::vector<io::Package>& in, const std::string& id) -> const io::Package& {
+                    for (const io::Package& p : in)
+                        if (p.id == id) return p;
+                    throw ParamError("There is no package '" + id + "'");
+                };
+                json out;
+                for (const char* const what : {"remove", "install"}) {
+                    if (!args.contains(what)) continue;
+                    if (!args[what].is_array()) throw ParamError(std::string("'") + what + "' is a list of ids");
+                    for (const json& each : args[what]) {
+                        const std::string id = each.is_string() ? each.get<std::string>() : std::string();
+                        std::string error;
+                        if (std::string(what) == "remove") {
+                            if (!io::removePackage(packages, named(installed, id), &error)) throw ToolError(error);
+                        } else {
+                            if (from.empty()) throw ParamError("'install' needs 'from', the folder of the library");
+                            io::PackageInstall coming(packages, named(all, id));
+                            for (const io::PackageFile& file : coming.missing()) {
+                                const auto bytes = read(at(from) / "packages" / at(coming.package().folder()) / at(file.path));
+                                if (!bytes) throw ToolError(id + ": the library does not hold " + file.path);
+                                if (!coming.take(file.path, *bytes, &error)) throw ToolError(id + ": " + error);
+                            }
+                            if (!coming.finish(&error)) throw ToolError(id + ": " + error);
+                        }
+                        out[std::string(what) == "remove" ? "removed" : "installed"].push_back(id);
+                    }
+                }
+                installed = io::installedPackages(packages);
+                if (from.empty()) all = installed;
+                json list = json::array();
+                for (const io::Package* p : io::findPackages(all, args.value("words", std::string()), args.value("category", std::string()), args.value("maker", std::string()))) {
+                    const io::PackageState state = io::stateOf(*p, installed);
+                    json facts = json::object();
+                    for (const io::PackageFact& f : p->facts) facts[f.name] = f.value ? json(*f.value) : json(f.text + (f.unit.empty() ? "" : " " + f.unit));
+                    list.push_back({{"id", p->id}, {"name", p->name}, {"maker", p->maker}, {"category", p->category}, {"version", p->version}, {"summary", p->summary}, {"facts", facts}, {"licence", p->licence}, {"source", p->source},
+                                    {"size", p->size()}, {"state", state == io::PackageState::Installed ? "installed" : state == io::PackageState::Newer ? "newer" : "available"}});
+                }
+                out["count"] = list.size(), out["library"] = std::move(list), out["packages"] = packages;
+                if (!left.empty()) out["left_out"] = std::move(left);
+                return out;
+            });
+        add("drive_sizing",
+            "What a load asks of its shaft, and the motors, alone or with a gearbox, that can give it, the smallest first. 'load' {kind: rotary {torque N·m, inertia kg·m2, speed rpm}, screw {mass kg, "
+            "velocity mm/s, lead mm} or belt {mass, velocity, diameter mm}, force N, friction 0.1, vertical, ramp s 0.2}; 'safety' 1.5. 'catalogue' true takes the makers' motors and gearboxes installed "
+            "by 'library' in 'packages': the rated torque carries the load, the peak torque speeds it up; else typical sizes. A first estimate, not the maker's sizing.",
+            objectSchema({{"load", {{"type", "object"}}}, {"safety", {{"type", "number"}}}, {"catalogue", {{"type", "boolean"}}}, {"packages", {{"type", "string"}}}}, {"load"}), [](const json& args) {
+                const json& l = args["load"];
+                if (!l.is_object()) throw ParamError("'load' is an object");
+                core::DriveLoad load;
+                const std::string kind = l.value("kind", std::string("rotary"));
+                if (kind != "rotary" && kind != "screw" && kind != "belt") throw ParamError("'kind' is rotary, screw or belt");
+                load.kind = kind == "rotary" ? core::DriveLoad::Kind::Rotary : kind == "screw" ? core::DriveLoad::Kind::Screw : core::DriveLoad::Kind::Belt;
+                load.torque = l.value("torque", 0.0), load.inertia = l.value("inertia", 0.0), load.speed = l.value("speed", 0.0), load.mass = l.value("mass", 0.0), load.velocity = l.value("velocity", 0.0);
+                load.force = l.value("force", 0.0), load.friction = l.value("friction", 0.1), load.vertical = l.value("vertical", false), load.lead = l.value("lead", 5.0), load.diameter = l.value("diameter", 30.0);
+                load.rampSeconds = l.value("ramp", 0.2);
+                const double safety = args.value("safety", 1.5);
+                if (safety < 1.0) throw ParamError("'safety' is 1 or more");
+                const core::DriveNeed need = core::driveNeed(load);
+                std::vector<core::DriveChoice> found;
+                if (args.value("catalogue", false)) {
+                    const core::DriveCatalogue catalogue = io::driveCatalogue(packagesFolder(args));
+                    if (catalogue.motors.empty()) throw ToolError("No motors are installed: see 'library'");
+                    found = core::driveChoices(need, catalogue, safety);
+                } else {
+                    found = core::driveChoices(need, safety);
+                }
+                json choices = json::array();
+                for (const core::DriveChoice& c : found)
+                    choices.push_back({{"motor", c.motor}, {"maker", c.maker}, {"gearbox", c.gearbox}, {"ratio", c.ratio}, {"motor_torque", c.motorTorque}, {"available", c.available}, {"motor_speed", c.motorSpeed}, {"inertia_ratio", c.inertiaRatio}, {"used", c.used}});
+                return json{{"need", {{"steady_torque", need.steadyTorque}, {"peak_torque", need.peakTorque}, {"speed", need.speed}, {"inertia", need.inertia}}}, {"choices", choices}, {"count", choices.size()}};
+            });
         add("place_robot",
             "Places a robot from the library in the open assembly: a mesh component per link, a joint per axis (A1..A6 for "
             "KUKA, J1..J6 for FANUC, axis 1..6 for ABB; a passive linkage joint follows its axis), its base at 'position' "
@@ -12058,7 +12163,7 @@ struct Server::Impl {
                 });
             add("auto_dimension",
                 "Dimensions a view by itself: its overall width and height and the diameter of each different hole "
-                "(\"4× ⌀10\" for four alike). Undoable.",
+                "(\"4× ⌀10\" for four alike, \"6× M6\" for tapped ones). Undoable.",
                 objectSchema({{"view", {{"type", "integer"}}}}, {"view"}), [this](const json& args) {
                     core::Drawing drawing = requireDrawingDocument();
                     const core::ViewId viewId = args["view"].get<int>();
@@ -12072,7 +12177,9 @@ struct Server::Impl {
                     }
                     const auto sheet = *drawing.sheetOf(viewId);
                     json added = json::array();
-                    for (core::Annotation annotation : geom::autoDimensions(*seen, viewFrame(drawing, viewId), viewId, drawing.sheets[sheet].annotations)) {
+                    std::vector<core::Annotation> found = geom::autoDimensions(*seen, viewFrame(drawing, viewId), viewId, drawing.sheets[sheet].annotations);
+                    drawingBuilder.nameThreads(drawing, viewId, found);
+                    for (core::Annotation& annotation : found) {
                         annotation.id = drawing.nextAnnotationId++;
                         added.push_back(annotation.id);
                         drawing.sheets[sheet].annotations.push_back(annotation);
@@ -12384,6 +12491,11 @@ struct Server::Impl {
         }
         if (!args.is_object()) {
             throw ParamError("'arguments' must be an object");
+        }
+        for (const json& key : it->second.inputSchema["required"]) {
+            if (!args.contains(key.get<std::string>())) {
+                throw ParamError("'" + key.get<std::string>() + "' is required");
+            }
         }
         try {
             const json result = it->second.call(args);

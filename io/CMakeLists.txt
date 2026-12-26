@@ -5,7 +5,7 @@ add_library(ctrl3d_io STATIC
   src/JointFiles.cpp
   src/FreeCadImport.cpp
   src/PipeRouteFiles.cpp
-  src/RobotFiles.cpp
+  src/RobotFiles.cpp src/Packages.cpp
   src/SignalFiles.cpp
   src/Zip.cpp
   src/BillSheets.cpp

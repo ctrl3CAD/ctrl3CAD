@@ -210,6 +210,9 @@ class DrawingBuilder {
 public:
     DrawingBuilder(Kernel& kernel, DocumentLoader loader);
 
+    // Diameters measured on the drilled core of a thread seen end on say the thread: M6, not 4.92.
+    void nameThreads(const core::Drawing& drawing, core::ViewId viewId, std::vector<core::Annotation>& dimensions);
+
     SheetPicture draw(const core::Drawing& drawing, std::size_t sheet);
     // A folder where the projections of the views stay between runs, so a drawing opens again at
     // once while its models are as they were. Empty: none.

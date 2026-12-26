@@ -31,6 +31,22 @@ The standard, ISO or DIN, is chosen in the settings. It changes the designation 
 
 **Robots.** See [Robots](robots.md).
 
+## Library to download
+
+**Tools > Library to Download**, or the button under the library, lists the packages of [ctrl3CAD-library](https://github.com/ctrl3CAD/ctrl3CAD-library): robots, and motors and gearboxes with their makers' values. You download what you need; it then works without a network.
+
+- Search by a name, a maker or a value, and choose a category, a maker, what is on this computer or what has a newer version.
+- Each package shows its values, its licence and where its values come from.
+- **Download**, **Update**, **Update All** and **Remove**. Every file is checked by its SHA-256, and a package comes whole or not at all. Assemblies keep a removed robot, for its files were copied beside them.
+- A robot goes straight into the open assembly with **Place in the Assembly**. Downloaded packages are also in the library panel under **Downloaded**.
+- **Evaluate > Drive Sizing** chooses from the downloaded motors and gearboxes: the rated torque carries the load, the peak torque speeds it up. Without them it works with typical sizes.
+
+Check the values against the maker's current data sheet before you order.
+
+A company can keep a library of its own: a copy of the repository on a server or in a folder. Its address goes into the environment variable `CTRL3D_LIBRARY`.
+
+Over MCP: `library` lists, installs and removes packages from a folder with the library, `drive_sizing` sizes a drive with them.
+
 ## Gears
 
 **Features > Gear**, or the library, makes spur, helical, internal, bevel (straight and spiral) and worm gears, racks and planetary sets, cut as by a hob: an exact involute, the root from the tool, profile shift and backlash.

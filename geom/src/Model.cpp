@@ -3763,6 +3763,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                         mark.length = length;
                         mark.internal = inside;
                         mark.through = inside;
+                        mark.feature = feature.id;
                         result.threads.push_back(mark);
                     }
                     continue;
@@ -3888,6 +3889,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                                               : param(feature, kParamDepth, 0.0) - 0.6 * pitch;
                         mark.internal = true;
                         mark.through = through;
+                        mark.feature = feature.id;
                         result.threads.push_back(mark);
                     } else if (tapped) {
                         const bool through = param(feature, kParamThrough, 0.0) != 0.0;
@@ -5192,6 +5194,22 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 fail("there is no body yet");
                 continue;
             }
+            // The threads a drawing's build leaves out are repeated as marks; those that come to lie
+            // where there is no material fall away in measuredThreads.
+            for (std::size_t i = 0, count = result.threads.size(); i < count; ++i) {
+                const BuildResult::ThreadMark mark = result.threads[i];
+                if (!feature.sources.empty() && std::find(feature.sources.begin(), feature.sources.end(), mark.feature) == feature.sources.end()) {
+                    continue;
+                }
+                for (const core::Transform& placement : placements) {
+                    BuildResult::ThreadMark copy = mark;
+                    copy.origin = placement.apply(mark.origin);
+                    const std::array<double, 3> end = placement.apply({mark.origin[0] + mark.axis[0], mark.origin[1] + mark.axis[1], mark.origin[2] + mark.axis[2]});
+                    copy.axis = {end[0] - copy.origin[0], end[1] - copy.origin[1], end[2] - copy.origin[2]};
+                    copy.feature = feature.id;
+                    result.threads.push_back(copy);
+                }
+            }
             if (feature.sources.empty()) {
                 if (feature.type != core::FeatureType::Mirror) {
                     fail("has no features to repeat");
@@ -5218,6 +5236,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 } else if (source->type == core::FeatureType::EdgeFlange ||
                            source->type == core::FeatureType::SketchedBend || wallsOnly(document, *source, 0)) {
                     // Its copies are walls of their own, made right after this feature.
+                } else if (options.cosmeticThreads && source->type == core::FeatureType::Thread && document.isActive(sourceId)) {
+                    // Its marks are repeated already.
                 } else if (source->type == core::FeatureType::Form && !document.isActive(sourceId)) {
                     // A pressed shape that is switched off is not repeated either: so is the
                     // sheet built when it is unfolded, with nothing pressed into it.

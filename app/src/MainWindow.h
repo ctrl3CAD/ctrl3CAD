@@ -352,6 +352,8 @@ private:
     // The user's own parts in the library panel.
     QString ownLibraryFolder() const;
     void refreshOwnLibrary();
+    void refreshPackages();              // what of the library to download is here
+    void showLibraryWindow();
     void addOwnLibraryParts(QStringList files);
     void addCurrentToLibrary();
     void useOwnLibraryPart(const QString& path);
@@ -508,6 +510,7 @@ private:
     std::unique_ptr<ctrl3d::geom::AssemblyBuilder> m_assemblyBuilder;
     QTreeWidget* m_library = nullptr;        // the library panel
     QTreeWidgetItem* m_ownRoot = nullptr;    // "My parts" in it
+    QTreeWidgetItem* m_packageRoot = nullptr;  // "Downloaded" in it
     ctrl3d::geom::BuildCache m_buildCache;  // the part after every feature, from the last build
     std::vector<ctrl3d::core::ComponentId> m_faceComponent;  // per face of the shown mesh
     double m_assemblyVolume = 0.0;

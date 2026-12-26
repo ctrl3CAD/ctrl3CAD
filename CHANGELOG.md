@@ -91,10 +91,16 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - ROS: import of URDF and xacro, export of a ROS 2 package, a live link over rosbridge.
 
 ### Library and render
+- Library to Download: robots, motors and gearboxes with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
+- Drive Sizing chooses from the downloaded motors and gearboxes.
 - My parts: parts and bodies of your own in the library, in categories.
 - Render with a choice of lights and backgrounds, a transparent one too, glass, and a better smoothing of the grain.
 
 ### Fixes
+- Drawings: of circles about one centre each dimension shows its own diameter; before, a second one could show the size of the first.
+- Drawings: threads repeated by a pattern or a mirror are drawn, and Auto Dimension calls them by the thread (6× M6). It puts the diameters where they cover least.
+- An assembly with a robot can be moved to another folder or computer and the robot still moves.
+- MCP: a missing argument is named.
 - Suppressing the only wall a mirror or pattern repeated no longer crashes the program.
 - The server's answers are no longer broken by a note of the geometry kernel at STEP export.
 - Long notes in the Parameters panel are no longer cut off, and the panel does not push the model aside.

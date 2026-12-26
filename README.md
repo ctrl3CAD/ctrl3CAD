@@ -15,7 +15,7 @@ Licence: **GNU LGPL 2.1 or later**. Author: Palo Krnáč.
 | Drawings | Views, sections, dimensions, tolerances, parts lists by ISO, ASME, DIN, STN or JIS; PDF, DXF, DWG, SVG | [Drawings](docs/drawings.md) |
 | Sheet metal | Flanges, hems, forms, bends, flat patterns of own and imported parts, nesting | [Sheet metal](docs/sheet-metal.md) |
 | Steel | Weldments, whole steel halls to the Eurocodes, joint checks, NC files, IFC4 | [Steel](docs/steel.md) |
-| Standard parts | Fasteners, bearings, sections, motors, gearboxes, linear motion, sensors, gears | [Library](docs/library.md) |
+| Standard parts | Fasteners, bearings, sections, motors, gearboxes, linear motion, sensors, gears; robots, motors and gearboxes [to download](https://github.com/ctrl3CAD/ctrl3CAD-library) | [Library](docs/library.md) |
 | Plant | Pipe routes with isometrics, stress checks and P&ID, ducts, cable trays, hydraulics, electrical panels | [Plant](docs/plant.md) |
 | Motion | Joints, drives and their sizing, sensors, G-code, virtual commissioning with a real PLC | [Motion](docs/motion.md) |
 | Robots | 79 robots, programs with collision-free paths, export for 14 controllers, ROS | [Robots](docs/robots.md) |
