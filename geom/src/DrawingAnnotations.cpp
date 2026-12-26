@@ -1532,8 +1532,8 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                         continue;
                     }
                     const double away = std::hypot(edge.centre[0] - annotation.centre.x, edge.centre[1] - annotation.centre.y);
-                    const double change = std::abs(edge.radius - annotation.radius);
-                    if (away < 1e-4 * std::max(1.0, annotation.radius) && change < best) {
+                    const double change = std::abs(edge.radius - stored.radius);  // of circles about one centre the nearest in size
+                    if (away < 1e-4 * std::max(1.0, stored.radius) && change < best) {
                         best = change;
                         annotation.radius = edge.radius;
                         found = true;

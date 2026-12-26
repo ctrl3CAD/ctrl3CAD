@@ -12163,7 +12163,7 @@ struct Server::Impl {
                 });
             add("auto_dimension",
                 "Dimensions a view by itself: its overall width and height and the diameter of each different hole "
-                "(\"4× ⌀10\" for four alike). Undoable.",
+                "(\"4× ⌀10\" for four alike, \"6× M6\" for tapped ones). Undoable.",
                 objectSchema({{"view", {{"type", "integer"}}}}, {"view"}), [this](const json& args) {
                     core::Drawing drawing = requireDrawingDocument();
                     const core::ViewId viewId = args["view"].get<int>();
@@ -12177,7 +12177,9 @@ struct Server::Impl {
                     }
                     const auto sheet = *drawing.sheetOf(viewId);
                     json added = json::array();
-                    for (core::Annotation annotation : geom::autoDimensions(*seen, viewFrame(drawing, viewId), viewId, drawing.sheets[sheet].annotations)) {
+                    std::vector<core::Annotation> found = geom::autoDimensions(*seen, viewFrame(drawing, viewId), viewId, drawing.sheets[sheet].annotations);
+                    drawingBuilder.nameThreads(drawing, viewId, found);
+                    for (core::Annotation& annotation : found) {
                         annotation.id = drawing.nextAnnotationId++;
                         added.push_back(annotation.id);
                         drawing.sheets[sheet].annotations.push_back(annotation);
@@ -12489,6 +12491,11 @@ struct Server::Impl {
         }
         if (!args.is_object()) {
             throw ParamError("'arguments' must be an object");
+        }
+        for (const json& key : it->second.inputSchema["required"]) {
+            if (!args.contains(key.get<std::string>())) {
+                throw ParamError("'" + key.get<std::string>() + "' is required");
+            }
         }
         try {
             const json result = it->second.call(args);

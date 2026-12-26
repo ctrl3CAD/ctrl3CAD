@@ -2435,8 +2435,10 @@ void MainWindow::autoDimension(bool ordinate) {
     const std::size_t sheet = *drawing.sheetOf(id);
     int added = 0;
     const auto& existing = drawing.sheets[*drawing.sheetOf(id)].annotations;
-    for (ctrl3d::core::Annotation annotation : ordinate ? ctrl3d::geom::autoOrdinates(*seen, frame->second, id, existing)
-                                                        : ctrl3d::geom::autoDimensions(*seen, frame->second, id, existing)) {
+    std::vector<ctrl3d::core::Annotation> found = ordinate ? ctrl3d::geom::autoOrdinates(*seen, frame->second, id, existing)
+                                                           : ctrl3d::geom::autoDimensions(*seen, frame->second, id, existing);
+    m_drawingBuilder->nameThreads(drawing, id, found);
+    for (ctrl3d::core::Annotation& annotation : found) {
         annotation.id = drawing.nextAnnotationId++;
         drawing.sheets[sheet].annotations.push_back(annotation);
         ++added;

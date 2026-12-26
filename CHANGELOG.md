@@ -97,6 +97,9 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Render with a choice of lights and backgrounds, a transparent one too, glass, and a better smoothing of the grain.
 
 ### Fixes
+- Drawings: of circles about one centre each dimension shows its own diameter; before, a second one could show the size of the first.
+- Drawings: threads repeated by a pattern or a mirror are drawn, and Auto Dimension calls them by the thread (6× M6). It puts the diameters where they cover least.
+- MCP: a missing argument is named.
 - Suppressing the only wall a mirror or pattern repeated no longer crashes the program.
 - The server's answers are no longer broken by a note of the geometry kernel at STEP export.
 - Long notes in the Parameters panel are no longer cut off, and the panel does not push the model aside.

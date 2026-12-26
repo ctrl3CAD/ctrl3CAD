@@ -34,6 +34,7 @@ struct BuildResult {
         double length = 0.0;             // as far as it could run; the body may end it sooner
         bool internal = false;
         bool through = false;            // open at both ends: seen end on from either side
+        core::FeatureId feature = 0;     // what made it, or what repeated it
     };
     std::vector<ThreadMark> threads;
     // The bars, caps and gussets of a welded frame, each as it stands (see Weldment.h).

@@ -1340,6 +1340,29 @@ std::vector<core::Explode> DrawingBuilder::autoExplode(const core::Drawing& draw
     return steps;
 }
 
+void DrawingBuilder::nameThreads(const core::Drawing& drawing, core::ViewId viewId, std::vector<core::Annotation>& dimensions) {
+    const core::DrawingView* view = drawing.findView(viewId);
+    if (view == nullptr || view->kind == core::ViewKind::Flat) {
+        return;
+    }
+    const core::ViewOrientation looks = drawing.viewOrientation(*view);
+    const core::Vec3d up = looks.up();
+    const auto dot = [](const auto& a, const auto& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    for (core::Annotation& each : dimensions) {
+        if (each.kind != core::AnnotationKind::Diameter || !each.text.empty()) {
+            continue;
+        }
+        for (const BuildResult::ThreadMark& thread : model(drawing.modelKey(*view)).threads) {
+            const double seen = (thread.internal ? thread.minor : thread.major) / 2.0;
+            if (std::abs(std::abs(dot(thread.axis, looks.eye)) - 1.0) < 1e-6 && std::abs(seen - each.radius) < 1e-3 * each.radius + 1e-3 &&
+                std::hypot(dot(thread.origin, looks.right) - each.centre.x, dot(thread.origin, up) - each.centre.y) < 1e-3) {
+                each.text = "M" + core::formatValue(thread.major, -1, core::DrawingStandard::ISO);
+                break;
+            }
+        }
+    }
+}
+
 std::optional<std::string> DrawingBuilder::holeCallout(const core::Drawing& drawing, core::ViewId viewId,
                                                        const std::array<double, 2>& centre) {
     const core::DrawingView* view = drawing.findView(viewId);
@@ -4379,17 +4402,87 @@ std::vector<core::Annotation> autoDimensions(const ProjectedView& seen, const Vi
             kinds.push_back({circle, 1});
         }
     }
+    // Each diameter's text goes where it covers the least: off the lines of the view, the other texts
+    // and their leaders, and close to its circle. Lengths in mm on the paper.
+    using Box = std::array<double, 4>;
+    using Segment = std::array<core::Point2, 2>;
+    constexpr double kText = 3.5;  // the height of lettering reckoned with
+    std::vector<core::Point2> drawn;
+    for (const ProjectedEdge& edge : seen.edges) {
+        for (std::size_t i = 1; i < edge.points.size(); ++i) {
+            const auto &p = edge.points[i - 1], &q = edge.points[i];
+            const int steps = std::clamp(static_cast<int>(std::hypot(q[0] - p[0], q[1] - p[1]) * frame.scale / 1.5), 1, 400);
+            for (int k = 0; k <= steps; ++k) {
+                drawn.push_back({(p[0] + (q[0] - p[0]) * k / steps) * frame.scale, (p[1] + (q[1] - p[1]) * k / steps) * frame.scale});
+            }
+        }
+    }
+    const auto holds = [](const Box& box, const core::Point2& p) { return p.x > box[0] && p.x < box[2] && p.y > box[1] && p.y < box[3]; };
+    const auto crosses = [&](const Segment& line, const Box& box) {
+        const int steps = 1 + static_cast<int>(std::hypot(line[1].x - line[0].x, line[1].y - line[0].y));
+        for (int k = 0; k <= steps; ++k) {
+            const double t = static_cast<double>(k) / steps;
+            if (holds(box, {line[0].x + (line[1].x - line[0].x) * t, line[0].y + (line[1].y - line[0].y) * t})) return true;
+        }
+        return false;
+    };
+    // The texts there already, of this view: a width in the middle under it, a height beside it.
+    std::vector<Box> texts;
+    std::vector<Segment> leaders;
+    for (const std::vector<core::Annotation>* list : {&existing, static_cast<const std::vector<core::Annotation>*>(&made)}) {
+        for (const core::Annotation& each : *list) {
+            if (each.view != view) continue;
+            const double x = each.place.x * frame.scale, y = each.place.y * frame.scale;
+            const bool round = each.kind == core::AnnotationKind::Diameter || each.kind == core::AnnotationKind::Radius;
+            const double w = kText * 5.0;
+            texts.push_back(round && x >= each.centre.x * frame.scale ? Box{x, y, x + w, y + 1.6 * kText}
+                            : round                                   ? Box{x - w, y, x, y + 1.6 * kText}
+                                                                      : Box{x - w / 2, y - 1.5 * kText, x + w / 2, y + 1.5 * kText});
+            if (round) leaders.push_back({core::Point2{each.centre.x * frame.scale, each.centre.y * frame.scale}, core::Point2{x, y}});
+        }
+    }
     for (const auto& [circle, count] : kinds) {
         core::Annotation diameter;
         diameter.view = view;
         diameter.kind = core::AnnotationKind::Diameter;
         diameter.centre = circle.centre;
         diameter.radius = circle.radius;
-        const double out = circle.radius + 8.0 / frame.scale;
-        diameter.place = {circle.centre.x + out * 0.7071, circle.centre.y + out * 0.7071};
         if (count > 1) {
             diameter.prefix = std::to_string(count) + "\xC3\x97 ";
         }
+        const double number = std::round(circle.radius * 200.0) / 100.0;
+        const int digits = (number >= 100 ? 3 : number >= 10 ? 2 : 1) + (std::abs(number - std::round(number)) > 1e-9 ? 3 : 0);
+        const double wide = kText * 0.72 * (1.5 + digits + (count > 1 ? 2.0 + (count > 9) : 0.0));
+        const core::Point2 centre{circle.centre.x * frame.scale, circle.centre.y * frame.scale};
+        double least = 1e18;
+        Box box{};
+        Segment leader{};
+        for (const double beyond : {8.0, 13.0, 19.0, 26.0, 34.0, 44.0}) {
+            for (const double degrees : {45.0, 135.0, 315.0, 225.0, 30.0, 60.0, 150.0, 120.0, 330.0, 300.0, 210.0, 240.0, 15.0, 165.0, 345.0, 195.0, 75.0, 105.0, 285.0, 255.0}) {
+                const double a = degrees * kPi / 180.0, out = circle.radius * frame.scale + beyond;
+                const core::Point2 at{centre.x + out * std::cos(a), centre.y + out * std::sin(a)};
+                const Box here = std::cos(a) > 0 ? Box{at.x, at.y - 0.5, at.x + wide, at.y + 1.6 * kText} : Box{at.x - wide, at.y - 0.5, at.x, at.y + 1.6 * kText};
+                const Segment line{centre, at};
+                double worse = beyond * 0.4 + (degrees == 45.0 ? 0.0 : 1.0);
+                for (const core::Point2& p : drawn) worse += holds(here, p) ? 3.0 : 0.0;
+                for (const Box& other : texts) {
+                    if (here[0] < other[2] && other[0] < here[2] && here[1] < other[3] && other[1] < here[3]) worse += 200.0;
+                    if (crosses(line, other)) worse += 60.0;
+                }
+                for (const Segment& other : leaders) {
+                    if (crosses(other, here)) worse += 60.0;
+                    // Two leaders of one centre along the same ray lie on each other.
+                    const double turn = std::remainder(std::atan2(other[1].y - other[0].y, other[1].x - other[0].x) - a, kPi);
+                    if (std::hypot(other[0].x - centre.x, other[0].y - centre.y) < 1.0 && std::abs(turn) < 0.2) worse += 100.0;
+                }
+                if (worse < least) {
+                    least = worse;
+                    diameter.place = {at.x / frame.scale, at.y / frame.scale};
+                    box = here, leader = line;
+                }
+            }
+        }
+        texts.push_back(box), leaders.push_back(leader);
         made.push_back(diameter);
     }
     std::erase_if(made, [&](const core::Annotation& candidate) {

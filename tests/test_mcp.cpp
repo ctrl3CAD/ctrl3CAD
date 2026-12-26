@@ -3844,6 +3844,36 @@ TEST_CASE("broken-out sections through the server") {
     CHECK(removed["sheets"][0]["lines"].get<std::size_t>() == lines);
 }
 
+TEST_CASE("circles about one centre keep their own diameters, and repeated threads are drawn and named", "[drawing]") {
+    Server server;
+    const auto sketch = [&](const json& args) { return call(server, "add_sketch", args)["id"]; };
+    const json plate = call(server, "extrude", {{"sketch", sketch({{"plane", "Top"}, {"lines", {{-80, -50, 80, -50}, {80, -50, 80, 50}, {80, 50, -80, 50}, {-80, 50, -80, -50}}}})}, {"depth", 16}});
+    if (!plate["model"]["exactKernel"].get<bool>()) return;
+    call(server, "extrude", {{"sketch", sketch({{"plane", "Top"}, {"offset", 16}, {"circles", {{0, 0, 40}}}})}, {"depth", 34}});
+    call(server, "cut", {{"sketch", sketch({{"plane", "Top"}, {"offset", 50}, {"circles", {{0, 0, 26}}}})}, {"depth", 20}});
+    call(server, "cut", {{"sketch", sketch({{"plane", "Top"}, {"offset", 50}, {"circles", {{0, 0, 18}}}})}, {"depth", 60}, {"through", true}});
+    const json tapped = call(server, "hole", {{"sketch", sketch({{"plane", "Top"}, {"offset", 50}, {"circles", {{33, 0, 3}}}})}, {"diameter", 6}, {"depth", 14}, {"pitch", 1.0}});
+    call(server, "circular_pattern", {{"features", {tapped["feature"]["id"]}}, {"axis_direction", {0, 1, 0}}, {"count", 6}});
+    const auto part = std::filesystem::temp_directory_path() / "ctrl3d_concentric.ctrl3d", svg = std::filesystem::temp_directory_path() / "ctrl3d_concentric.svg";
+    call(server, "save_document", {{"path", part.string()}});
+    const json drawing = call(server, "new_drawing", {{"model", part.string()}});
+    const json made = call(server, "auto_dimension", {{"view", drawing["sheets"][0]["views"][1]["id"]}});
+    std::set<std::string> texts;
+    for (const json& each : made["sheets"][0]["annotations"]) texts.insert(each["text"].get<std::string>());
+    CHECK(texts == std::set<std::string>{"160", "100", "\xE2\x8C\x80" "80", "\xE2\x8C\x80" "52", "\xE2\x8C\x80" "36", "6\xC3\x97 M6"});
+    // On the paper too, each once, and no text over another.
+    call(server, "export_drawing", {{"path", svg.string()}});
+    std::ifstream in(svg);
+    const std::string written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    for (const char* number : {"80<", "52<", "36<", "M6<"}) {
+        INFO(number);
+        const auto first = written.find(number);
+        CHECK(first != std::string::npos);
+        CHECK(written.find(number, first + 1) == std::string::npos);
+    }
+    std::filesystem::remove(part), std::filesystem::remove(svg);
+}
+
 TEST_CASE("threads are drawn where broken-out and aligned sections open them") {
     const auto threadLines = [](Server& server, const char* name) {
         const std::string path = tempFile(name);
@@ -6118,6 +6148,7 @@ TEST_CASE("an agent can take motors from the library and size a drive with them"
     std::ofstream(from / "index.json", std::ios::binary) << json{{"format", 1}, {"updated", "2026-12-26"}, {"packages", json::array({listed})}}.dump();
 
     Server server;
+    CHECK(rpc(server, "tools/call", {{"name", "drive_sizing"}, {"arguments", json::object()}})["error"]["message"] == "'load' is required");
     const json load = {{"kind", "rotary"}, {"torque", 3.0}, {"inertia", 0.001}, {"speed", 300}};
     const auto wrong = [&](const std::string& tool, const json& args) {
         const json answer = rpc(server, "tools/call", {{"name", tool}, {"arguments", args}});
