@@ -906,7 +906,7 @@ void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core:
         }
         DrawingPart& part = m_drawingParts[component.path];
         const long long stamp = fileStamp(component.path);
-        if (part.stamp != stamp || (part.shape.isNull() && stamp != -1)) {
+        if (part.stamp != stamp || (part.shape.isNull() && part.mesh.empty() && stamp != -1)) {
             part = DrawingPart{};
             part.stamp = stamp;
             if (kind == core::ComponentKind::Part) {
@@ -927,8 +927,21 @@ void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core:
                 const std::size_t dot = component.path.find_last_of('.');
                 const char first = dot + 1 < component.path.size() ? component.path[dot + 1] : ' ';
                 part.shape = first == 'b' || first == 'B' ? m_kernel.importBrep(component.path) : m_kernel.importStep(component.path);
+            } else if (kind == core::ComponentKind::Mesh) {
+                part.mesh = readStl(component.path);
             }
             part.solids = part.shape.isNull() ? 1 : std::max(1, m_kernel.solids(part.shape));
+        }
+        if (!part.mesh.empty()) {
+            const std::array<double, 3> at = placement.apply({0.0, 0.0, 0.0});
+            const std::array<double, 3> x = placement.apply({1.0, 0.0, 0.0}), y = placement.apply({0.0, 1.0, 0.0}), z = placement.apply({0.0, 0.0, 1.0});
+            for (const std::uint32_t corner : part.mesh.indices) {
+                const float* p = &part.mesh.positions[corner * 3];
+                for (std::size_t k = 0; k < 3; ++k) {
+                    out.meshes.push_back(static_cast<float>(at[k] + p[0] * (x[k] - at[k]) + p[1] * (y[k] - at[k]) + p[2] * (z[k] - at[k])));
+                }
+            }
+            continue;
         }
         if (part.shape.isNull()) {
             continue;

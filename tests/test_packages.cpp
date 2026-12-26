@@ -91,7 +91,7 @@ TEST_CASE("Versions and the search", "[packages]") {
     std::vector<io::Package> all(3);
     all[0].id = "a", all[0].name = "KR 6 R900 sixx", all[0].maker = "KUKA", all[0].category = "robots", all[0].facts = {{"Payload", "kg", "", 6.0}};
     all[1].id = "b", all[1].name = "TX2-60", all[1].maker = "Stäubli", all[1].category = "robots", all[1].summary = "arm for 4 kg";
-    all[2].id = "c", all[2].name = "1FK7 servo motors", all[2].maker = "Siemens", all[2].category = "drives";
+    all[2].id = "c", all[2].name = "1FK7 servo motors", all[2].maker = "Siemens", all[2].category = "drives", all[2].products = {"1FK7032-2AK71", "1FK7042-2AF71"};
     const auto ids = [&](const char* words1, const char* category = "", const char* maker = "") {
         std::string out;
         for (const io::Package* p : io::findPackages(all, words1, category, maker)) out += p->id;
@@ -103,6 +103,7 @@ TEST_CASE("Versions and the search", "[packages]") {
     CHECK(ids("staubli") == "b");
     CHECK(ids("STÄUBLI tx2") == "b");
     CHECK(ids("servo") == "c");
+    CHECK(ids("1fk7042") == "c");
     CHECK(ids("", "drives") == "c");
     CHECK(ids("", "robots", "KUKA") == "a");
     CHECK(ids("nothing like it").empty());

@@ -5,6 +5,8 @@
 #include <QDir>
 #include <QFile>
 #include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -25,8 +27,10 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <tuple>
 
 #include "Icons.h"
+#include "ProductView.h"
 
 namespace io = ctrl3d::io;
 
@@ -80,7 +84,7 @@ QString LibraryWindow::address() {
     return out.endsWith(QLatin1Char('/')) ? out : out + QLatin1Char('/');
 }
 
-LibraryWindow::LibraryWindow(const QString& folder, QStringList own, QWidget* parent) : QDialog(parent), m_folder(folder), m_own(std::move(own)), m_network(new QNetworkAccessManager(this)) {
+LibraryWindow::LibraryWindow(const QString& folder, QStringList own, const Settings& settings, ctrl3d::core::Sheet sheet, QWidget* parent) : QDialog(parent), m_folder(folder), m_own(std::move(own)), m_network(new QNetworkAccessManager(this)) {
     setWindowTitle(tr("Library to Download"));
     m_network->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
     m_network->setTransferTimeout(30000);
@@ -99,7 +103,10 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, QWidget* pa
         top->addWidget(each);
         connect(each, &QComboBox::currentIndexChanged, this, &LibraryWindow::fill);
     }
-    connect(m_words, &QLineEdit::textChanged, this, &LibraryWindow::fill);
+    connect(m_words, &QLineEdit::textChanged, this, [this] {
+        fill();
+        pickProduct();
+    });
     layout->addLayout(top);
 
     auto* split = new QSplitter(this);
@@ -110,19 +117,25 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, QWidget* pa
     connect(m_list, &QListWidget::itemSelectionChanged, this, &LibraryWindow::showDetails);
     connect(m_list, &QListWidget::currentItemChanged, this, &LibraryWindow::showDetails);
     connect(m_list->verticalScrollBar(), &QScrollBar::valueChanged, this, &LibraryWindow::picturesInSight);
+    // The product in the middle: which one of the package, its model and its drawing.
+    auto* middle = new QWidget(split);
+    auto* middleLayout = new QVBoxLayout(middle);
+    middleLayout->setContentsMargins(8, 0, 0, 0);
+    m_product = new QComboBox(middle);
+    m_product->setMaxVisibleItems(24);
+    connect(m_product, &QComboBox::currentIndexChanged, this, [this] { showDetails(); });
+    m_view = new ProductView(settings, std::move(sheet), middle);
+    middleLayout->addWidget(m_product);
+    middleLayout->addWidget(m_view, 1);
     auto* side = new QWidget(split);
     auto* sideLayout = new QVBoxLayout(side);
     sideLayout->setContentsMargins(8, 0, 0, 0);
-    m_picture = new QLabel(side);
-    m_picture->setAlignment(Qt::AlignCenter);
-    m_picture->setMinimumHeight(200);
     m_details = new QTextBrowser(side);
     m_details->setOpenLinks(false);
     connect(m_details, &QTextBrowser::anchorClicked, this, [](const QUrl& link) {
         if (link.scheme() == QLatin1String("https")) QDesktopServices::openUrl(link);
     });
     m_details->setFrameShape(QFrame::NoFrame);
-    sideLayout->addWidget(m_picture);
     sideLayout->addWidget(m_details, 1);
     auto* actions = new QHBoxLayout;
     m_download = new QPushButton(Icons::get("cloud-download"), tr("Download"), side);
@@ -133,19 +146,32 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, QWidget* pa
         std::vector<const io::Package*> all;
         for (const QListWidgetItem* item : m_list->selectedItems())
             for (const io::Package& p : m_index.packages)
-                if (q(p.id) == item->data(Qt::UserRole).toString() && io::stateOf(p, m_installed) != io::PackageState::Installed) all.push_back(&p);
+                if (q(p.id) == item->data(Qt::UserRole).toString() && !p.files.empty() && io::stateOf(p, m_installed) != io::PackageState::Installed) all.push_back(&p);
         download(all);
     });
     connect(m_place, &QPushButton::clicked, this, [this] {
-        if (const io::Package* p = selected()) emit place(q(p->id));
+        const io::Package* p = selected();
+        if (p != nullptr && p->kind == "robot") emit place(q(p->id));
+        else if (!m_view->file().isEmpty()) emit placePart(m_view->file());
+    });
+    m_open = new QPushButton(tr("Open the Model"), side);
+    m_open->setToolTip(tr("Opens the model of the product by itself, to look at it, change it or save it"));
+    connect(m_open, &QPushButton::clicked, this, [this] {
+        if (!m_view->file().isEmpty()) emit open(m_view->file());
     });
     connect(m_remove, &QPushButton::clicked, this, &LibraryWindow::removeSelected);
-    for (QPushButton* each : {m_download, m_place, m_remove}) actions->addWidget(each), each->setAutoDefault(false);
+    for (QPushButton* each : {m_download, m_remove}) actions->addWidget(each), each->setAutoDefault(false);
+    auto* uses = new QHBoxLayout;
+    for (QPushButton* each : {m_place, m_open}) uses->addWidget(each), each->setAutoDefault(false);
+    sideLayout->addLayout(uses);
     sideLayout->addLayout(actions);
     split->addWidget(m_list);
+    split->addWidget(middle);
     split->addWidget(side);
-    split->setStretchFactor(0, 1);
-    split->setStretchFactor(1, 1);
+    split->setStretchFactor(0, 2);
+    split->setStretchFactor(1, 4);
+    split->setStretchFactor(2, 2);
+    split->setSizes({300, 600, 330});
     layout->addWidget(split, 1);
 
     auto* bottom = new QHBoxLayout;
@@ -173,12 +199,12 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, QWidget* pa
     layout->addLayout(bottom);
     m_bar->hide();
     m_cancel->hide();
-    resize(980, 660);
+    resize(1240, 740);
 
     m_installed = io::installedPackages(m_folder.toStdString());
     QFile kept(m_folder + QStringLiteral("/index.json"));
     if (kept.open(QIODevice::ReadOnly)) readIndex(kept.readAll());
-    if (m_index.packages.empty()) m_index.packages = m_installed, fill();
+    if (m_index.packages.empty()) m_index.packages = m_installed, addOwn(), fill();
     QTimer::singleShot(0, this, &LibraryWindow::refresh);
 }
 
@@ -230,6 +256,7 @@ bool LibraryWindow::readIndex(const QByteArray& text, QString* why) {
     // What is here and no longer there is shown all the same.
     for (const io::Package& each : m_installed)
         if (std::none_of(m_index.packages.begin(), m_index.packages.end(), [&](const io::Package& p) { return p.id == each.id; })) m_index.packages.push_back(each);
+    addOwn();
     const auto choices = [](QComboBox* box, const QString& all, const std::vector<std::pair<QString, QString>>& items) {
         const QString was = box->currentData().toString();
         const QSignalBlocker quiet(box);
@@ -290,7 +317,6 @@ const io::Package* LibraryWindow::selected() const {
 
 void LibraryWindow::showDetails() {
     const io::Package* p = selected();
-    m_picture->clear();
     int wanted = 0, there = 0;
     qint64 bytes = 0;
     for (const QListWidgetItem* item : m_list->selectedItems())
@@ -304,18 +330,35 @@ void LibraryWindow::showDetails() {
     m_download->setText(wanted > 1 ? tr("Download %1 (%2)").arg(wanted).arg(sizeText(bytes)) : newer ? tr("Update") : tr("Download"));
     m_download->setEnabled(wanted > 0 && m_job == nullptr);
     m_remove->setEnabled(there > 0 && m_job == nullptr);
-    m_place->setVisible(p != nullptr && p->kind == "robot");
-    m_place->setEnabled(p != nullptr && (m_own.contains(q(p->id)) || io::stateOf(*p, m_installed) != io::PackageState::Available));
+    showProduct();
+    m_place->setEnabled(!m_view->file().isEmpty());
+    m_open->setEnabled(!m_view->file().isEmpty());
     if (p == nullptr) {
         m_details->setHtml(QStringLiteral("<p>%1</p>").arg(m_index.packages.empty() ? tr("Nothing has been downloaded yet.") : tr("Nothing fits the search.")));
         return;
     }
-    if (const auto kept = m_pictures.constFind(q(p->id)); kept != m_pictures.constEnd()) m_picture->setPixmap(onSquare(*kept, 200));
     const auto safe = [](const std::string& text) { return q(text).toHtmlEscaped(); };
     QString html = QStringLiteral("<h3>%1 %2</h3><p>%3</p><table cellspacing='0' cellpadding='3'>").arg(safe(p->maker), safe(p->name), safe(p->summary));
     const auto row = [&](const QString& name, const QString& value) { html += QStringLiteral("<tr><td style='color:gray'>%1</td><td>%2</td></tr>").arg(name.toHtmlEscaped(), value); };
-    for (const io::PackageFact& f : p->facts)
-        row(known(f.name), (f.value ? QLocale().toString(*f.value, 'g', 6) : q(f.text)).toHtmlEscaped() + (f.unit.empty() ? QString() : QStringLiteral(" ") + safe(f.unit)));
+    const QString product = m_product->isVisibleTo(this) ? m_product->currentText() : QString();
+    if (!product.isEmpty()) html = QStringLiteral("<h3>%1 %2</h3><table cellspacing='0' cellpadding='3'>").arg(safe(p->maker), product.toHtmlEscaped());
+    const auto value = [&](const QString& name, double number, const char* unit) {
+        if (number > 0.0) row(name, QLocale().toString(number, 'g', 5) + QLatin1Char(' ') + (qstrcmp(unit, "rpm") == 0 ? tr("rpm") : QString::fromUtf8(unit)));
+    };
+    for (const auto& m : m_drives.motors) {
+        if (product.isEmpty() || q(m.name) != product) continue;
+        value(tr("Rated torque"), m.rated, "N·m"), value(tr("Standstill torque"), m.stall, "N·m"), value(tr("Peak torque"), m.peak, "N·m");
+        value(tr("Rated speed"), m.speed, "rpm"), value(tr("Highest speed"), m.fastest, "rpm"), value(tr("Inertia"), m.inertia * 1e4, "kg·cm²");
+        value(tr("Mass"), m.mass, "kg"), value(tr("Standstill current"), m.current, "A");
+    }
+    for (const auto& g : m_drives.gearboxes) {
+        if (product.isEmpty() || q(g.name) != product) continue;
+        row(tr("Ratio"), QLocale().toString(g.ratio, 'g', 5) + QStringLiteral(" : 1"));
+        value(tr("Torque"), g.torque, "N·m"), value(tr("Peak torque"), g.peak, "N·m"), value(tr("Efficiency"), g.efficiency * 100.0, "%");
+        value(tr("Input speed"), g.speed, "rpm"), value(tr("Highest speed"), g.fastest, "rpm"), value(tr("Inertia"), g.inertia * 1e4, "kg·cm²"), value(tr("Mass"), g.mass, "kg");
+    }
+    if (product.isEmpty()) for (const io::PackageFact& f : p->facts)
+        row(known(f.name), (f.value ? QLocale().toString(*f.value, 'g', 6) : q(f.text)).toHtmlEscaped() + (f.unit.empty() ? QString() : QStringLiteral(" ") + (f.unit == "rpm" ? tr("rpm") : safe(f.unit))));
     QString version = safe(p->version);
     for (const io::Package& each : m_installed)
         if (each.id == p->id && each.version != p->version) version += QStringLiteral(" (") + tr("here: %1").arg(q(each.version)).toHtmlEscaped() + QLatin1Char(')');
@@ -327,6 +370,127 @@ void LibraryWindow::showDetails() {
     html += QStringLiteral("</table>");
     if (!p->note.empty()) html += QStringLiteral("<p style='color:gray'>%1</p>").arg(safe(p->note));
     m_details->setHtml(html);
+}
+
+QString LibraryWindow::robotFolder(const io::Package& p) const {
+    const QString here = m_folder + QLatin1Char('/') + q(p.folder());
+    if (QFile::exists(here + QStringLiteral("/robot.json"))) return here;
+    // The program's own, as a folder: its models are read from files.
+    const QDir own(QStringLiteral(":/robots/") + q(p.id));
+    if (!own.exists()) return {};
+    const QString copy = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/robots/") + q(p.id);
+    QDir().mkpath(copy);
+    for (const QFileInfo& each : own.entryInfoList(QDir::Files)) {
+        const QString to = copy + QLatin1Char('/') + each.fileName();
+        if (QFileInfo(to).size() == each.size()) continue;
+        QFile::remove(to);
+        QFile::copy(each.filePath(), to);
+        QFile::setPermissions(to, QFile::ReadOwner | QFile::WriteOwner);
+    }
+    return copy;
+}
+
+// The motors and gearboxes of a package: from this computer, else looked into on the network.
+void LibraryWindow::drives(const io::Package& p) {
+    const QString id = q(p.id) + QLatin1Char(' ') + q(p.version);
+    if (m_drivesOf == id) return;
+    QByteArray text = m_read.value(id);
+    QString of = id;
+    const io::PackageState state = io::stateOf(p, m_installed);
+    if (text.isEmpty() && state != io::PackageState::Available) {
+        QFile file(m_folder + QLatin1Char('/') + q(p.folder()) + QStringLiteral("/drives.json"));
+        if (file.open(QIODevice::ReadOnly)) text = file.readAll();
+        if (state == io::PackageState::Newer) of += QStringLiteral(" before");
+    }
+    // What is not here, or is newer there, is looked into on the network.
+    if (text.isEmpty() || of != id) {
+        const auto file = std::find_if(p.files.begin(), p.files.end(), [](const io::PackageFile& f) { return f.path == "drives.json"; });
+        if (file != p.files.end() && file->size <= kMostPicture && !m_asked.contains(id)) {
+            m_asked.insert(id);
+            QNetworkReply* reply = get(QStringLiteral("packages/") + q(p.folder()) + QStringLiteral("/drives.json"), file->size);
+            connect(reply, &QNetworkReply::finished, this, [this, reply, id, sum = file->sha256] {
+                reply->deleteLater();
+                const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+                if (bytes.isEmpty() || io::sha256(bytes.toStdString()) != sum) return;
+                m_read.insert(id, bytes);
+                showDetails();
+            });
+        }
+    }
+    if (m_drivesOf == of) return;
+    m_drives = {};
+    m_drivesOf.clear();
+    if (auto read = text.isEmpty() ? std::nullopt : io::readDrives(text.toStdString())) m_drives = std::move(*read), m_drivesOf = of;
+}
+
+// What was looked for, if it is one of the products of the package: the one with most of the words.
+void LibraryWindow::pickProduct() {
+    const QStringList words = m_words->text().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const auto fits = [&](const QString& name) { return std::count_if(words.begin(), words.end(), [&](const QString& word) { return name.contains(word, Qt::CaseInsensitive); }); };
+    int best = m_product->currentIndex();
+    for (int i = 0; i < m_product->count(); ++i)
+        if (fits(m_product->itemText(i)) > fits(m_product->itemText(best))) best = i;
+    if (best >= 0) m_product->setCurrentIndex(best);
+}
+
+// The robots that come with the program and are not in the library are products too.
+void LibraryWindow::addOwn() {
+    for (const QString& id : m_own) {
+        if (std::any_of(m_index.packages.begin(), m_index.packages.end(), [&](const io::Package& p) { return q(p.id) == id; })) continue;
+        QFile file(QStringLiteral(":/robots/%1/robot.json").arg(id));
+        if (!file.open(QIODevice::ReadOnly)) continue;
+        const QJsonObject words = QJsonDocument::fromJson(file.readAll()).object();
+        const auto text = [&](const char* key) { return words.value(QLatin1String(key)).toString().toStdString(); };
+        io::Package p;
+        p.id = id.toStdString(), p.category = "robots", p.kind = "robot", p.name = text("name"), p.maker = text("maker"), p.licence = text("licence"), p.source = text("source"), p.note = text("notice");
+        p.version = "1.0.0", p.preview = "preview.png";
+        p.facts = {{"Payload", "kg", "", words.value(QLatin1String("payload")).toDouble()}, {"Reach", "mm", "", words.value(QLatin1String("reach")).toDouble()}};
+        m_index.packages.push_back(std::move(p));
+    }
+    std::stable_sort(m_index.packages.begin(), m_index.packages.end(), [](const io::Package& a, const io::Package& b) { return std::tie(a.category, a.maker) < std::tie(b.category, b.maker); });
+}
+
+void LibraryWindow::showProduct() {
+    const io::Package* p = selected();
+    if (p == nullptr) {
+        m_product->hide();
+        m_view->showPicture({}, {});
+        m_shown.clear();
+        return;
+    }
+    const auto still = [&](const QString& words) {
+        m_shown.clear();
+        const auto kept = m_pictures.constFind(q(p->id));
+        m_view->showPicture(kept == m_pictures.constEnd() ? QPixmap() : *kept, words);
+    };
+    if (p->kind == "drives") {
+        drives(*p);
+        if (m_product->property("of").toString() != m_drivesOf) {
+            const QSignalBlocker quiet(m_product);
+            const QString before = m_product->currentText();
+            m_product->clear();
+            for (const auto& m : m_drives.motors) m_product->addItem(q(m.name));
+            for (const auto& g : m_drives.gearboxes) m_product->addItem(q(g.name));
+            m_product->setProperty("of", m_drivesOf);
+            m_product->setCurrentIndex(std::max(0, m_product->findText(before)));
+            pickProduct();
+        }
+        m_product->setVisible(m_product->count() > 0);
+        const QString name = m_product->currentText(), key = m_drivesOf + QLatin1Char('/') + name;
+        if (key == m_shown && !m_view->file().isEmpty()) return;
+        for (const auto& m : m_drives.motors)
+            if (q(m.name) == name && m_view->showDrive(m.shape, q(m.maker), name, m.mass)) return void(m_shown = key);
+        for (const auto& g : m_drives.gearboxes)
+            if (q(g.name) == name && m_view->showDrive(g.shape, q(g.maker), name, g.mass)) return void(m_shown = key);
+        return still(tr("The library does not say how big it is."));
+    }
+    m_product->hide();
+    if (p->kind == "robot") {
+        const QString folder = robotFolder(*p);
+        if (!folder.isEmpty() && folder == m_shown) return;
+        if (!folder.isEmpty() && m_view->showRobot(folder)) return void(m_shown = folder);
+    }
+    still(tr("Download it to turn its model and to see its drawing."));
 }
 
 void LibraryWindow::picturesInSight() {
@@ -348,7 +512,7 @@ void LibraryWindow::picture(const io::Package& p, QListWidgetItem*) {
         m_pictures.insert(of, pixmap);
         for (int i = 0; i < m_list->count(); ++i)
             if (m_list->item(i)->data(Qt::UserRole).toString() == of) m_list->item(i)->setIcon(QIcon(onSquare(pixmap, 64)));
-        if (const io::Package* now = selected(); now != nullptr && q(now->id) == of) m_picture->setPixmap(onSquare(pixmap, 200));
+        if (const io::Package* now = selected(); now != nullptr && q(now->id) == of && m_view->file().isEmpty()) showProduct();
     };
     // The program's own, the installed one's, the one looked at before; then the network's.
     const auto file = std::find_if(p.files.begin(), p.files.end(), [&](const io::PackageFile& f) { return f.path == p.preview; });

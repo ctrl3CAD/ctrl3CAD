@@ -746,6 +746,37 @@ std::vector<PlacedRobot> robotsOf(const core::Document& assembly) {
     return out;
 }
 
+std::optional<core::Document> robotOnShow(const std::string& folder, std::string* error) {
+    const auto model = loadRobot(folder, error);
+    if (!model) return std::nullopt;
+    std::vector<double> axes(model->axes().size(), 0.0);
+    if (axes.size() >= 6) {
+        const double reach = model->reach;
+        for (const double turn : {0.0, 90.0, -90.0, 180.0}) {
+            const auto found = core::robot::inverse(*model, core::robot::fromRpy(0.55 * reach, 0.0, 0.45 * reach, 180.0, 0.0, turn), axes);
+            if (found.reached) {
+                axes = found.axes;
+                break;
+            }
+        }
+    }
+    core::Document out(core::DocumentType::Assembly, model->name);
+    const core::Transform base = robotBase({0.0, 0.0, 0.0}, 0.0);
+    const auto poses = core::robot::linkPoses(*model, axes);
+    std::vector<core::Component> links;
+    for (std::size_t i = 0; i < model->links.size(); ++i) {
+        core::Component c;
+        c.id = i + 1;
+        c.name = model->links[i];
+        c.path = utf8Of(pathOf(folder) / model->meshes[i]);
+        c.placement = base * poses[i];
+        c.fixed = i == 0;
+        links.push_back(std::move(c));
+    }
+    out.setAssembly(std::move(links), {});
+    return out;
+}
+
 std::optional<RobotPlacement> placeRobot(const core::Document& assembly, const std::string& folder, const std::string& meshFolder,
                                          const std::string& name, const std::array<double, 3>& position, double turnDegrees, std::string* error) {
     const auto model = loadRobot(folder, error);

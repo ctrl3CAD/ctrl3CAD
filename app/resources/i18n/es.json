@@ -5863,5 +5863,17 @@
  "Catalogues of makers come from the library to download": "Los catálogos de fabricantes vienen de la biblioteca para descargar",
  "Motors:": "Motores:",
  "By the makers' values: the rated torque carries the load at speed, the peak torque speeds it up, at the rated speed at most. For a motion that starts and stops all the time check the mean torque in Motion as well, and with the maker which gearbox fits the motor.": "Según los valores de los fabricantes: el par nominal lleva la carga a velocidad, el máximo la acelera, como mucho a la velocidad nominal. Si el movimiento arranca y para continuamente, compruebe también el par medio en Movimiento, y con el fabricante qué reductor encaja en el motor.",
- "File size": "Tamaño de archivo"
+ "File size": "Tamaño de archivo",
+ "Open the Model": "Abrir el modelo",
+ "Opens the model of the product by itself, to look at it, change it or save it": "Abre el modelo del producto por separado para verlo, cambiarlo o guardarlo",
+ "Standstill torque": "Par a rotor parado",
+ "Rated speed": "Velocidad nominal",
+ "Highest speed": "Velocidad máxima",
+ "Inertia": "Momento de inercia",
+ "Standstill current": "Corriente a rotor parado",
+ "Efficiency": "Rendimiento",
+ "Input speed": "Velocidad de entrada",
+ "The library does not say how big it is.": "La biblioteca no indica las medidas de este producto.",
+ "Download it to turn its model and to see its drawing.": "Descárguelo para girar el modelo y ver su plano.",
+ "3D Model": "Modelo 3D"
 }

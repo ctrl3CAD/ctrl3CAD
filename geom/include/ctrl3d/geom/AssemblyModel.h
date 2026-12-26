@@ -66,7 +66,7 @@ public:
     // sub-assemblies as such. False when nothing could be written.
     bool exportStep(const core::Document& assembly, const std::string& path, std::vector<std::string>& errors);
     // The same for a drawing: threads left out and noted (BuildOptions::cosmeticThreads), and the
-    // parts a section does not cut (screws, pins, shafts: ISO 128-50) kept apart. No meshes.
+    // parts a section does not cut (screws, pins, shafts: ISO 128-50) kept apart.
     struct DrawingSolids {
         Shape cut;                // the parts a section cuts, side by side
         std::vector<std::string> cutMaterials;  // the material id of each solid of 'cut', in order
@@ -75,6 +75,7 @@ public:
         // Each top-level component's solids in its place (a sub-assembly's together), for
         // pointing at it.
         std::map<core::ComponentId, Shape> components;
+        std::vector<float> meshes;  // the triangles of parts that are only that, placed: nine numbers each
     };
     DrawingSolids drawingSolids(const core::Document& assembly, std::vector<std::string>& errors);
     // One file by itself, in coordinates of its own; valid until the next call that reads files.
@@ -115,6 +116,7 @@ private:
     Shape solidsOf(const core::Document& assembly, int depth, std::vector<std::string>* errors);
     struct DrawingPart {
         Shape shape;
+        Mesh mesh;             // of a mesh file
         std::vector<BuildResult::ThreadMark> threads;
         bool whole = false;
         long long stamp = 0;

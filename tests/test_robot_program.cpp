@@ -183,6 +183,12 @@ TEST_CASE("a robot program: approximation shortens it, a point out of reach stop
     const auto env = reachEnvelope(r);
     CHECK(env.reach == Approx(981.0).margin(5.0));
     CHECK(env.outer.size() > 50);
+    // To the middle of its wrist, as KUKA says it.
+    const auto wrist = reachEnvelope(r, {}, 90, true);
+    CHECK(wrist.reach == Approx(901.0).margin(3.0));
+    double behind = 0.0;
+    for (const auto& p : wrist.outer) behind = std::min(behind, p[0]);
+    CHECK(behind < -600.0);  // over its own head too
 }
 
 TEST_CASE("a robot program in an assembly: the robot moves, the part it grips goes with it and stays where it is let go") {

@@ -295,6 +295,7 @@ private:
         // An assembly's parts not cut in a section (screws, pins, shafts: ISO 128-50), each in
         // its place; 'shape' has the others.
         std::vector<Shape> whole;
+        std::vector<float> meshes;  // an assembly's parts that are only triangles, nine numbers each
         Shape cutShape;  // an assembly's parts a section cuts (with 'whole': all of 'shape')
         std::vector<std::string> cutMaterials;  // the material id of each solid a section cuts, in order
         std::vector<std::array<core::Vec3d, 2>> trails;  // an exploded view's: each moved part's middle, from and to

@@ -6190,6 +6190,16 @@ TEST_CASE("an agent can take motors from the library and size a drive with them"
     CHECK(sized["choices"][0]["motor_speed"] == 1500.0);
     CHECK(call(server, "drive_sizing", {{"load", load}})["count"].get<int>() > 0);
 
+    // The product itself: this one says nothing about its size, a robot has its shape.
+    CHECK(wrong("library_product", {{"name", "M1"}, {"packages", packages.string()}, {"model", (root / "m1.ctrl3d").string()}}));
+    CHECK(wrong("library_product", {{"name", "no such thing"}, {"packages", packages.string()}}));
+    const json robot = call(server, "library_product", {{"name", "kuka_kr6_r900_sixx"}, {"packages", packages.string()}, {"library", CTRL3D_TEST_ROBOTS}, {"model", (root / "kr6.ctrl3dasm").string()},
+                                                        {"drawing", (root / "kr6.svg").string()}});
+    CHECK(robot["maker"] == "KUKA");
+    CHECK(fs::file_size(root / "kr6.ctrl3dasm") > 500);
+    CHECK(fs::file_size(root / "kr6.svg") > 5000);
+    CHECK(wrong("library_product", {{"name", "kuka_kr6_r900_sixx"}, {"library", CTRL3D_TEST_ROBOTS}, {"drawing", (root / "kr6.txt").string()}}));
+
     // A file changed on the way is not taken, and the package that was there stays.
     std::ofstream(from / "packages" / "drives" / "motors" / "drives.json", std::ios::binary) << "{}";
     fs::remove_all(packages / "drives" / "motors" / "drives.json");

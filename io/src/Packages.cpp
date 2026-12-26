@@ -80,6 +80,9 @@ std::optional<Package> packageOf(const json& j, std::string& why) {
             }
             if (!f.name.empty()) p.facts.push_back(std::move(f));
         }
+    if (const auto products = j.find("products"); products != j.end() && products->is_array())
+        for (const json& each : *products)
+            if (each.is_string() && p.products.size() < 10000) p.products.push_back(each.get<std::string>());
     return p;
 }
 
@@ -257,6 +260,7 @@ std::vector<const Package*> findPackages(const std::vector<Package>& all, const 
         if ((!category.empty() && p.category != category) || (!maker.empty() && p.maker != maker)) continue;
         const std::string name = folded(p.name), by = folded(p.maker), id = folded(p.id);
         std::string rest = folded(p.summary) + " " + folded(p.category);
+        for (const std::string& each : p.products) rest += " " + folded(each);
         for (const PackageFact& f : p.facts) rest += " " + folded(f.name) + " " + folded(f.text);
         // "KR6" is found as "KR 6" too.
         std::string joined;
@@ -362,6 +366,27 @@ bool removePackage(const std::string& folder, const Package& package, std::strin
     return !code;
 }
 
+namespace {
+// "size" of a motor or a gearbox: mm, by its maker's dimension sheet.
+core::DriveShape shapeOf(const json& product) {
+    core::DriveShape out;
+    const auto size = product.find("size");
+    if (size == product.end() || !size->is_object()) return out;
+    const std::pair<const char*, double core::DriveShape::*> known[] = {
+        {"flange_square", &core::DriveShape::square}, {"flange_corners", &core::DriveShape::corners}, {"flange_thickness", &core::DriveShape::plate},
+        {"pilot", &core::DriveShape::pilot}, {"pilot_height", &core::DriveShape::pilotHeight}, {"bolt_circle", &core::DriveShape::circle}, {"hole", &core::DriveShape::hole},
+        {"thread", &core::DriveShape::thread}, {"thread_depth", &core::DriveShape::threadDepth}, {"shaft", &core::DriveShape::shaft}, {"shaft_length", &core::DriveShape::shaftLength},
+        {"collar", &core::DriveShape::collar}, {"collar_length", &core::DriveShape::collarLength}, {"shaft_thread", &core::DriveShape::shaftThread}, {"shaft_thread_depth", &core::DriveShape::shaftThreadDepth},
+        {"key_width", &core::DriveShape::keyWidth}, {"key_height", &core::DriveShape::keyHeight}, {"key_length", &core::DriveShape::keyLength}, {"key_end", &core::DriveShape::keyEnd}, {"key_over", &core::DriveShape::keyOver},
+        {"housing", &core::DriveShape::round}, {"housing_length", &core::DriveShape::housingLength}, {"body_length", &core::DriveShape::body}};
+    for (const auto& [name, member] : known) {
+        const double value = numberOf(*size, name);
+        if (value > 0.0 && value < 10000.0) out.*member = value;
+    }
+    return out;
+}
+}  // namespace
+
 std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::string* error) {
     const json j = json::parse(text, nullptr, false);
     if (!j.is_object() || (!j.contains("motors") && !j.contains("gearboxes"))) {
@@ -378,6 +403,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             m.rated = numberOf(each, m.stepper ? "holding_torque" : "rated_torque"), m.stall = numberOf(each, "stall_torque"), m.peak = numberOf(each, "peak_torque");
             m.speed = numberOf(each, "rated_speed"), m.fastest = numberOf(each, "max_speed");
             m.inertia = numberOf(each, "inertia"), m.mass = numberOf(each, "mass"), m.current = numberOf(each, "stall_current");
+            m.shape = shapeOf(each);
             if (!m.name.empty() && m.rated > 0.0) out.motors.push_back(std::move(m));
         }
     if (const auto all = j.find("gearboxes"); all != j.end() && all->is_array())
@@ -387,6 +413,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             g.name = textOf(each, "name"), g.maker = maker, g.source = source;
             g.ratio = numberOf(each, "ratio"), g.torque = numberOf(each, "torque"), g.peak = numberOf(each, "peak_torque"), g.efficiency = numberOf(each, "efficiency", 0.95);
             g.inertia = numberOf(each, "inertia"), g.speed = numberOf(each, "input_speed"), g.fastest = numberOf(each, "max_input_speed"), g.mass = numberOf(each, "mass");
+            g.shape = shapeOf(each);
             if (!g.name.empty() && g.ratio > 0.0 && g.torque > 0.0 && g.efficiency > 0.0 && g.efficiency <= 1.0) out.gearboxes.push_back(std::move(g));
         }
     return out;

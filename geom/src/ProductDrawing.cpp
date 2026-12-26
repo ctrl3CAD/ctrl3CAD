@@ -1,0 +1,250 @@
+#include "ctrl3d/geom/ProductDrawing.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace ctrl3d::geom {
+
+namespace {
+
+using K = core::AnnotationKind;
+constexpr double kTurn = 2.0 * 3.14159265358979323846;
+
+core::Annotation measured(core::ViewId view, K kind, core::Point2 a, core::Point2 b, core::Point2 place, const std::string& prefix = {}) {
+    core::Annotation out;
+    out.view = view, out.kind = kind, out.points = {a, b}, out.place = place, out.prefix = prefix;
+    return out;
+}
+
+const char* const kRound = "\xE2\x8C\x80";  // ⌀
+
+core::DrawingView seenFrom(core::Drawing& drawing, const std::string& file, const char* orientation) {
+    core::DrawingView view;
+    view.id = drawing.nextViewId++;
+    view.name = orientation;
+    view.source = file;
+    view.orientation = *core::namedOrientation(orientation);
+    return view;
+}
+
+void put(core::Drawing& drawing, std::vector<core::Annotation> all) {
+    for (core::Annotation& each : all) {
+        each.id = drawing.nextAnnotationId++;
+        drawing.sheets[0].annotations.push_back(std::move(each));
+    }
+}
+
+std::string number(double value, const core::Sheet& sheet) { return core::formatValue(value, -1, sheet.numbers()); }
+
+}  // namespace
+
+core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, const core::DriveShape& s, const core::Sheet& fresh) {
+    (void)builder;
+    core::Drawing drawing;
+    core::Sheet& sheet = drawing.sheets[0];
+    sheet = fresh;
+    sheet.views.clear(), sheet.annotations.clear();
+    sheet.format = core::SheetFormat::A4, sheet.landscape = true;
+    if (sheet.titleHeight <= 0.0) sheet.titleHeight = 5.0;
+    const auto paper = sheet.size();
+    const double margin = core::styleOf(sheet.standard).margin, low = margin + sheet.titleBlock.layout.height + (sheet.titleBlock.layout.cells.empty() ? 36.0 : 0.0);
+    const double across = s.across(), long_ = s.body + s.shaftLength;
+    // Room for three rows of dimensions round the views, and between them.
+    const double wide = paper[0] - 2.0 * margin - 105.0, high = paper[1] - margin - low - 52.0;
+    const auto scale = core::fittingScale(long_ + across, across, wide, high);
+    sheet.scaleNumerator = scale[0], sheet.scaleDenominator = scale[1];
+    const double k = sheet.scale();
+    const bool third = sheet.projection == core::Projection::ThirdAngle;
+
+    // The shaft points to the right; its end is seen from there: to the right of it in third angle.
+    core::DrawingView side = seenFrom(drawing, file, "left"), face = seenFrom(drawing, file, "front");
+    const double used = (long_ + across) * k + 60.0, left = (paper[0] - used) / 2.0, middle = low + (paper[1] - margin - low) / 2.0 + 4.0;
+    const double sideAt = third ? left + long_ * k / 2.0 : left + across * k + 60.0 + long_ * k / 2.0, faceAt = third ? left + long_ * k + 60.0 + across * k / 2.0 : left + across * k / 2.0;
+    // From the left the paper's x is the model's Z: the mounting face at 0, the shaft beyond it.
+    side.position = {sideAt, middle}, face.position = {faceAt, middle};
+    side.tangentLines = face.tangentLines = false;
+    sheet.views = {side, face};
+
+    std::vector<core::Annotation> all;
+    const double mm = 1.0 / k, half = across / 2.0;
+    const auto below = [&](double from, double to, int row) { return measured(side.id, K::Horizontal, {from, -half}, {to, -half}, {(from + to) / 2.0, -half - (10.0 + 8.0 * row) * mm}); };
+    const auto above = [&](double from, double to, double y, int row, double shift = 0.0) { return measured(side.id, K::Horizontal, {from, y}, {to, y}, {(from + to) / 2.0 + shift * mm, half + (8.0 + 7.0 * row) * mm}); };
+    const double end = s.shaftLength;
+    // Lengths: the body behind its mounting face, the shaft before it, all of it.
+    {
+        core::Annotation body = below(-s.body, 0.0, 0), shaft = measured(side.id, K::Horizontal, {0.0, -s.pilot / 2.0}, {end, -s.shaft / 2.0}, {end / 2.0, -half - 10.0 * mm});
+        core::Annotation whole = measured(side.id, K::Horizontal, {-s.body, -s.back() / 2.0}, {end, -s.shaft / 2.0}, {(end - s.body) / 2.0, -half - 18.0 * mm});
+        body.points[0].y = -s.back() / 2.0;
+        all.push_back(std::move(body)), all.push_back(std::move(shaft)), all.push_back(std::move(whole));
+    }
+    if (s.plate > 0.0) all.push_back(above(-s.plate, 0.0, s.square / 2.0, 0, -9.0));
+    if (s.pilotHeight > 0.0) all.push_back(measured(side.id, K::Horizontal, {0.0, s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {s.pilotHeight + 7.0 * mm, half + 8.0 * mm}));
+    if (s.housingLength > 0.0 && s.housingLength < s.body) all.push_back(above(-s.housingLength, 0.0, s.round / 2.0, 1));
+    // Diameters: the shaft's by its end, the pilot's beyond it, a round housing's behind.
+    all.push_back(measured(side.id, K::Vertical, {end, -s.shaft / 2.0}, {end, s.shaft / 2.0}, {end + 9.0 * mm, s.shaft * k < 18.0 ? s.shaft / 2.0 + 9.0 * mm : 0.0}, kRound));
+    all.push_back(measured(side.id, K::Vertical, {s.pilotHeight, -s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {end + 18.0 * mm, 0.0}, kRound));
+    if (s.round > 0.0) all.push_back(measured(side.id, K::Vertical, {s.motorSide() ? -s.housingLength : -s.body, -s.round / 2.0}, {s.motorSide() ? -s.housingLength : -s.body, s.round / 2.0}, {-s.body - 10.0 * mm, 0.0}, kRound));
+    if (s.collar > 0.0 && s.collarLength > 0.0) all.push_back(measured(side.id, K::Horizontal, {s.collarLength, s.collar / 2.0}, {end, s.shaft / 2.0}, {(end + s.collarLength) / 2.0, half + 15.0 * mm}));
+    // The face: its square, the holes' circle and the holes.
+    if (s.square > 0.0) {
+        all.push_back(measured(face.id, K::Horizontal, {-s.square / 2.0, -s.square / 2.0 + s.square * 0.2}, {s.square / 2.0, -s.square / 2.0 + s.square * 0.2}, {0.0, -half - 10.0 * mm}));
+        all.push_back(measured(face.id, K::Vertical, {-s.square / 2.0 + s.square * 0.2, -s.square / 2.0}, {-s.square / 2.0 + s.square * 0.2, s.square / 2.0}, {-half - 9.0 * mm, 0.0}));
+    }
+    if (s.circle > 0.0) {
+        const double at = s.circle / 2.0 * std::sqrt(0.5);
+        core::Annotation ring;
+        ring.view = face.id, ring.kind = K::Sketch, ring.shape = core::SketchShape::Polyline, ring.line = core::PaperLine::Centre;
+        for (int i = 0; i < 72; ++i) ring.points.push_back({s.circle / 2.0 * std::cos(i * kTurn / 72.0), s.circle / 2.0 * std::sin(i * kTurn / 72.0)});
+        ring.closed = true;
+        all.push_back(std::move(ring));
+        // Said by a leader: a dimension across it would run over the shaft.
+        core::Annotation circle;
+        circle.view = face.id, circle.kind = K::Note, circle.points = {{-s.circle / 2.0 * 0.5, s.circle / 2.0 * std::sqrt(0.75)}};
+        circle.text = kRound + number(s.circle, sheet), circle.place = {-half * 0.5 - 9.0 * mm, half + 8.0 * mm};
+        all.push_back(std::move(circle));
+        core::Annotation hole;
+        hole.view = face.id, hole.kind = K::Diameter, hole.centre = {at, at};
+        hole.radius = (s.hole > 0.0 ? s.hole : s.thread) / 2.0;
+        hole.prefix = "4\xC3\x97 ";
+        if (s.hole <= 0.0) hole.text = "M" + number(s.thread, sheet) + (s.threadDepth > 0.0 ? " \xC3\x97 " + number(s.threadDepth, sheet) : std::string());
+        hole.place = {at + 9.0 * mm, half + 7.0 * mm};
+        all.push_back(std::move(hole));
+    }
+    // The key (and in brackets the height over it and the shaft) and the thread in the shaft's end: too small to dimension.
+    std::string words;
+    if (s.keyWidth > 0.0) words = "DIN 6885 \xE2\x80\x93 " + number(s.keyWidth, sheet) + " \xC3\x97 " + number(s.keyHeight, sheet) + " \xC3\x97 " + number(s.keyLength, sheet) + " (" + number(s.keyOver, sheet) + ")";
+    if (s.shaftThread > 0.0) words += (words.empty() ? "" : "\n") + std::string("DIN 332 \xE2\x80\x93 M") + number(s.shaftThread, sheet) + (s.shaftThreadDepth > 0.0 ? " \xC3\x97 " + number(s.shaftThreadDepth, sheet) : std::string());
+    if (!words.empty()) {
+        core::Annotation note;
+        note.view = 0, note.kind = K::Note, note.text = words, note.place = {28.0, margin + 9.0};
+        all.push_back(std::move(note));
+    }
+    put(drawing, std::move(all));
+    core::Document out(core::DocumentType::Drawing, "Product");
+    out.setDrawing(std::move(drawing));
+    return out;
+}
+
+core::Document robotDrawing(DrawingBuilder& builder, const std::string& file, const core::robot::RobotModel& robot, const core::Sheet& fresh) {
+    core::Drawing drawing;
+    core::Sheet& sheet = drawing.sheets[0];
+    sheet = fresh;
+    sheet.views.clear(), sheet.annotations.clear();
+    sheet.format = core::SheetFormat::A3, sheet.landscape = true;
+    const auto paper = sheet.size();
+    const double margin = core::styleOf(sheet.standard).margin;
+    // Most makers say how far the middle of the wrist gets, some how far the flange does: the one
+    // that is nearer to what this one says.
+    auto space = core::robot::reachEnvelope(robot, core::Transform{}, 120, true);
+    if (!robot.delta && robot.reach > 0.0 && std::abs(space.reach - robot.reach) > 0.02 * robot.reach) {
+        auto flange = core::robot::reachEnvelope(robot, core::Transform{}, 120, false);
+        if (std::abs(flange.reach - robot.reach) < std::abs(space.reach - robot.reach)) space = std::move(flange);
+    }
+    // An arm with three parallel axes one after another (Universal Robots) turns its wrist in the
+    // plane of the arm too, and its maker gives the space as a ball about the shoulder.
+    if (const auto axes = robot.axes(); !robot.delta && robot.reach > 0.0 && axes.size() >= 6) {
+        const std::vector<double> zero(axes.size(), 0.0);
+        const auto poses = core::robot::linkPoses(robot, zero);
+        const auto along = [&](std::size_t k) {
+            const auto& joint = robot.joints[static_cast<std::size_t>(axes[k])];
+            const auto& m = poses[static_cast<std::size_t>(joint.child)].m;
+            std::array<double, 3> out{};
+            for (std::size_t i = 0; i < 3; ++i) out[i] = m[4 * i] * joint.axis[0] + m[4 * i + 1] * joint.axis[1] + m[4 * i + 2] * joint.axis[2];
+            return out;
+        };
+        const auto a = along(2), b = along(3);
+        if (std::abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) > 0.999) {
+            const double height = poses[static_cast<std::size_t>(robot.joints[static_cast<std::size_t>(axes[1])].child)].m[11];
+            space = {};
+            space.reach = robot.reach;
+            for (int i = 0; i < 180; ++i) space.outer.push_back({robot.reach * std::cos(i * kTurn / 180.0), height + robot.reach * std::sin(i * kTurn / 180.0)});
+        }
+    }
+    core::DrawingView side = seenFrom(drawing, file, "front"), top = seenFrom(drawing, file, "top");
+    using Box = std::array<double, 4>;
+    const auto boxOf = [&](const char* orientation) {
+        // The robot itself, then all it reaches.
+        core::Drawing alone;
+        core::DrawingView view = seenFrom(alone, file, orientation);
+        alone.sheets[0].views = {view};
+        const ProjectedView* seen = builder.viewProjection(alone, view);
+        return seen != nullptr ? seen->box : Box{-1.0, -1.0, 1.0, 1.0};
+    };
+    const Box ownSide = boxOf("front"), ownTop = boxOf("top");
+    Box s = ownSide, t = ownTop;
+    for (const auto* line : {&space.outer, &space.inner})
+        for (const auto& p : *line) s = {std::min(s[0], p[0]), std::min(s[1], p[1]), std::max(s[2], p[0]), std::max(s[3], p[1])};
+    const double reach = space.outer.empty() ? robot.reach : space.reach;
+    t = {std::min(t[0], -reach), std::min(t[1], -reach), std::max(t[2], reach), std::max(t[3], reach)};
+    const double sw = s[2] - s[0], sh = s[3] - s[1], tw = t[2] - t[0], th = t[3] - t[1];
+    // The side view on the left, the one from above beside it, over the title block.
+    const double low = margin + 42.0, wide = paper[0] - 2.0 * margin - 90.0, high = paper[1] - margin - low - 38.0;
+    const auto scale = core::fittingScale(sw + tw, std::max(sh, th), wide, high);
+    sheet.scaleNumerator = scale[0], sheet.scaleDenominator = scale[1];
+    const double k = sheet.scale(), mm = 1.0 / k;
+    const double used = (sw + tw) * k + 40.0, left = (paper[0] - used) / 2.0 + 8.0, middle = low + (paper[1] - margin - low) / 2.0 + 4.0;
+    // A view's place is the middle of the robot itself on the paper.
+    const auto placed = [&](const Box& own, const Box& all, double x) {
+        return core::Point2{x + ((own[0] + own[2]) / 2.0 - (all[0] + all[2]) / 2.0) * k, middle + ((own[1] + own[3]) / 2.0 - (all[1] + all[3]) / 2.0) * k};
+    };
+    side.position = placed(ownSide, s, left + sw * k / 2.0), top.position = placed(ownTop, t, left + sw * k + 40.0 + tw * k / 2.0);
+    side.tangentLines = top.tangentLines = side.centreMarks = top.centreMarks = side.centreLines = top.centreLines = false;
+    sheet.views = {side, top};
+
+    std::vector<core::Annotation> all;
+    const auto line = [&](core::ViewId view, const std::vector<std::array<double, 2>>& points) {
+        if (points.size() < 3) return;
+        core::Annotation drawn;
+        drawn.view = view, drawn.kind = K::Sketch, drawn.shape = core::SketchShape::Polyline, drawn.line = core::PaperLine::Phantom, drawn.closed = true;
+        for (const auto& p : points) drawn.points.push_back({p[0], p[1]});
+        all.push_back(std::move(drawn));
+    };
+    line(side.id, space.outer), line(side.id, space.inner);
+    std::vector<std::array<double, 2>> round;
+    for (int i = 0; i < 120; ++i) round.push_back({reach * std::cos(i * kTurn / 120.0), reach * std::sin(i * kTurn / 120.0)});
+    line(top.id, round);
+    // The space from side to side and from top to bottom, from the first axis and from the floor;
+    // each dimension holds on to the outline where that is farthest.
+    core::Point2 far, back, up, down;
+    if (!space.outer.empty()) {
+        const auto [left_, right_] = std::minmax_element(space.outer.begin(), space.outer.end(), [](const auto& a, const auto& b) { return a[0] < b[0]; });
+        const auto [low_, high_] = std::minmax_element(space.outer.begin(), space.outer.end(), [](const auto& a, const auto& b) { return a[1] < b[1]; });
+        back = {(*left_)[0], (*left_)[1]}, far = {(*right_)[0], (*right_)[1]}, down = {(*low_)[0], (*low_)[1]}, up = {(*high_)[0], (*high_)[1]};
+    }
+    const double under = s[1] - 9.0 * mm, beside = s[0] - 10.0 * mm;
+    const auto vertical = [&](core::Point2 a, core::Point2 b) { all.push_back(measured(side.id, K::Vertical, a, b, {beside, (a.y + b.y) / 2.0})); };
+    if (!space.outer.empty() && robot.delta) {
+        // A parallel robot hangs over what it works on: its space's width and height, and how far under
+        // its top it begins.
+        all.push_back(measured(side.id, K::Horizontal, back, far, {0.0, under}, kRound));
+        vertical(down, up), vertical(up, {0.0, ownSide[3]});
+    } else if (!space.outer.empty()) {
+        if (far.x > 1.0) all.push_back(measured(side.id, K::Horizontal, {0.0, far.y}, far, {far.x / 2.0, under}));
+        if (back.x < -1.0) all.push_back(measured(side.id, K::Horizontal, back, {0.0, back.y}, {back.x / 2.0, under}));
+        if (up.y > 1.0) vertical({0.0, 0.0}, up);
+        if (down.y < -1.0) vertical(down, {0.0, 0.0});
+    }
+    if (!space.outer.empty()) {
+        core::Annotation axis;
+        axis.view = side.id, axis.kind = K::CentreLine, axis.points = {{0.0, s[1] - 3.0 * mm}, {0.0, s[3] + 3.0 * mm}};
+        all.push_back(axis);
+        const double out_ = reach + 3.0 * mm;
+        axis.view = top.id, axis.points = {{-out_, 0.0}, {out_, 0.0}};
+        all.push_back(axis);
+        axis.points = {{0.0, -out_}, {0.0, out_}};
+        all.push_back(std::move(axis));
+    }
+    // From above: how far it reaches all round.
+    core::Annotation radius;
+    radius.view = top.id, radius.kind = K::Aligned, radius.points = {{0.0, 0.0}, {reach * std::sqrt(0.5), reach * std::sqrt(0.5)}}, radius.prefix = "R";
+    radius.place = {reach * 0.52, reach * 0.52};
+    all.push_back(std::move(radius));
+    // To a millimetre, as a data sheet says it.
+    for (core::Annotation& each : all) each.decimals = 0;
+    put(drawing, std::move(all));
+    core::Document out(core::DocumentType::Drawing, "Product");
+    out.setDrawing(std::move(drawing));
+    return out;
+}
+
+}  // namespace ctrl3d::geom

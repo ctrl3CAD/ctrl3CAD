@@ -11,7 +11,12 @@
 #include <memory>
 #include <vector>
 
+#include "Settings.h"
+#include "ctrl3d/core/Drawing.h"
+#include "ctrl3d/core/DriveSizing.h"
 #include "ctrl3d/io/Packages.h"
+
+class ProductView;
 
 class QComboBox;
 class QLabel;
@@ -29,7 +34,8 @@ class LibraryWindow : public QDialog {
 
 public:
     // 'folder' keeps the packages; 'own' are the ids of what the program brings itself.
-    LibraryWindow(const QString& folder, QStringList own, QWidget* parent = nullptr);
+    // 'sheet' is what the drawings of products start from.
+    LibraryWindow(const QString& folder, QStringList own, const Settings& settings, ctrl3d::core::Sheet sheet, QWidget* parent = nullptr);
     ~LibraryWindow() override;
 
     static QString folder();             // where packages are kept
@@ -38,6 +44,8 @@ public:
 signals:
     void changed();                      // something came or went
     void place(const QString& robot);    // into the assembly that is open
+    void placePart(const QString& file); // the same of a part
+    void open(const QString& file);      // a product's model by itself
 
 private:
     struct Job {                         // one package on its way
@@ -50,6 +58,11 @@ private:
     bool readIndex(const QByteArray& text, QString* why = nullptr);
     void fill();
     void showDetails();
+    void pickProduct();
+    void addOwn();
+    void showProduct();                  // the chosen one of the package, to be turned
+    QString robotFolder(const ctrl3d::io::Package& package) const;
+    void drives(const ctrl3d::io::Package& package);
     void picture(const ctrl3d::io::Package& package, QListWidgetItem* item);
     void picturesInSight();
     void download(const std::vector<const ctrl3d::io::Package*>& packages);
@@ -68,9 +81,14 @@ private:
     QLineEdit* m_words;
     QComboBox *m_category, *m_maker, *m_state;
     QListWidget* m_list;
-    QLabel *m_picture, *m_status;
+    QLabel* m_status;
+    ProductView* m_view;
+    QComboBox* m_product;
+    ctrl3d::core::DriveCatalogue m_drives;   // of the package that is shown
+    QString m_drivesOf, m_shown;             // whose they are; what the view shows
+    QHash<QString, QByteArray> m_read;       // drive packages looked into before they are here
     QTextBrowser* m_details;
-    QPushButton *m_download, *m_remove, *m_place, *m_all, *m_cancel, *m_again;
+    QPushButton *m_download, *m_remove, *m_place, *m_open, *m_all, *m_cancel, *m_again;
     QProgressBar* m_bar;
     QHash<QString, QPixmap> m_pictures;
     QSet<QString> m_asked;               // pictures on their way, or not to be had

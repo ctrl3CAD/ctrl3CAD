@@ -1,7 +1,10 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "ctrl3d/core/Document.h"
 
 // Choosing a drive for a load: what the load asks of its shaft, and which
 // motors of the library, alone or with a gearbox, can give it. A first
@@ -51,6 +54,31 @@ struct DriveChoice {
     std::string maker;          // of a motor out of a catalogue
 };
 
+// What a motor or a gearbox looks like, as its maker's dimension sheet gives it: mm, 0 for what it does
+// not have or say. The shaft runs along +Z; its mounting face lies at 0, the body behind it.
+struct DriveShape {
+    double square = 0.0;                            // across the flats of a square flange
+    double corners = 0.0;                           // the circle its corners are turned to
+    double plate = 0.0;                             // the flange's thickness
+    double pilot = 0.0, pilotHeight = 0.0;          // the centring
+    double circle = 0.0;                            // of the four holes
+    double hole = 0.0;                              // through the flange, or
+    double thread = 0.0, threadDepth = 0.0;         // tapped into the face
+    double shaft = 0.0, shaftLength = 0.0;          // from the mounting face to its end
+    double collar = 0.0, collarLength = 0.0;        // the thicker part of the shaft by the face
+    double shaftThread = 0.0, shaftThreadDepth = 0.0;  // in the shaft's end
+    double keyWidth = 0.0, keyHeight = 0.0, keyLength = 0.0;
+    double keyEnd = 0.0;                            // from the key to the shaft's end
+    double keyOver = 0.0;                           // over the key and the shaft
+    double round = 0.0, housingLength = 0.0;        // a round housing and how long it is
+    double body = 0.0;                              // all behind the mounting face
+    bool known() const { return shaft > 0.0 && shaftLength > 0.0 && body > 0.0 && pilot > 0.0 && across() > 0.0; }
+    double across() const { return square > round ? square : round; }
+    // How wide it is drawn at its back: a gearbox's motor side, which depends on the motor, a little less.
+    bool motorSide() const { return square <= 0.0 && housingLength > 0.0 && body - housingLength > 0.1; }
+    double back() const { return motorSide() ? round * 0.96 : across(); }
+};
+
 // Motors and gearboxes with their makers' own values.
 struct CatalogueMotor {
     std::string name, maker, source;
@@ -59,6 +87,7 @@ struct CatalogueMotor {
     double speed = 0.0, fastest = 0.0;               // rpm, rated and the most
     double inertia = 0.0;       // kg·m2
     double mass = 0.0, current = 0.0;                // kg, A at standstill
+    DriveShape shape;
 };
 struct CatalogueGearbox {
     std::string name, maker, source;
@@ -68,6 +97,7 @@ struct CatalogueGearbox {
     double inertia = 0.0;       // kg·m2 at its input
     double speed = 0.0, fastest = 0.0;               // rpm at its input, always and at most
     double mass = 0.0;
+    DriveShape shape;
 };
 struct DriveCatalogue {
     std::vector<CatalogueMotor> motors;
@@ -82,5 +112,8 @@ std::vector<DriveChoice> driveChoices(const DriveNeed& need, double safety = 1.5
 // The same out of a catalogue: a servo motor gives its rated torque all the time and its peak torque
 // while speeding up, at its rated speed at most; a gearbox by its two torques and its speed.
 std::vector<DriveChoice> driveChoices(const DriveNeed& need, const DriveCatalogue& catalogue, double safety = 1.5);
+
+// It as a part made of ordinary features. Nothing when the shape lacks what a part needs.
+std::optional<Document> drivePart(const DriveShape& shape, const std::string& name);
 
 }  // namespace ctrl3d::core
