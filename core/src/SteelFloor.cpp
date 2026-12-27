@@ -273,7 +273,9 @@ std::vector<Rebar> stripBars(const EdgeStrip& s, const EdgeCheck& c, double piec
     std::vector<Rebar> out;
     // Into the blocks at both ends.
     Rebar main{BarShape::Straight, c.d, piece + 2.0 * c.anchorage, 0.0, {}}, side{BarShape::Straight, 10, piece + 2.0 * c.anchorage, 0.0, {}};
-    const double low = -c.height + cover + c.link + c.d / 2.0, high = -cover - c.link - c.d / 2.0, reach = inside - c.d / 2.0;
+    const double low = -c.height + cover + c.link + c.d / 2.0, high = -cover - c.link - c.d / 2.0;
+    // The outer ones lie where the hoop is straight yet, not in its bend.
+    const double reach = inside - std::max(c.d / 2.0, bendRadius(c.link) - c.link / 2.0);
     for (const double y : {low, high})
         for (int i = 0; i < c.bars; ++i) main.places.push_back({1, 0, 0, 0, 0, 1, 0, y, 0, 0, 1, -reach + 2.0 * reach * i / (c.bars - 1)});
     for (int k = 1; k <= c.sides; ++k)
@@ -311,7 +313,8 @@ std::vector<Rebar> blockBars(const Footing& f, const FootingCheck& c, double dee
         return at;
     };
     const double legX = L - cover - hoop - d / 2.0, legZ = W - cover - hoop - d / 2.0;
-    const double insideX = legX - d - 5.0, insideZ = legZ - d - 5.0;
+    // The upper bars lie where the lower ones are straight yet.
+    const double insideX = legX - bendRadius(c.bar), insideZ = legZ - bendRadius(c.bar);
     // Its own x, y and z axes with its origin at the middle of the straight, under it the bend's outside.
     Rebar along{BarShape::U, c.bar, 2.0 * legX + d, top - low, {}}, across{BarShape::U, c.bar, 2.0 * legZ + d, top - low - d, {}};
     for (const double z : rows(insideZ, c.pitch, 0.0, d)) along.places.push_back({1, 0, 0, 0, 0, 1, 0, low, 0, 0, 1, z});

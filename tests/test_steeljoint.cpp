@@ -15,6 +15,7 @@
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/JointDrawing.h"
+#include "clash_volume.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/JointFiles.h"
 
@@ -1355,14 +1356,17 @@ void checkModel(const JointModel& model, std::size_t pieces, const std::vector<s
         const auto built = builder.build(assembly);
         CHECK(built.errors.empty());
         ctrl3d::geom::CollisionChecker checker;
-        return checker.check(built.mesh, built.parts, assembly.components(), assembly.components(), {}, {}).size();
+        return checker.check(built.mesh, built.parts, assembly.components(), assembly.components(), {}, {});
     };
-    CHECK(pairs() == 0);
+    for (const auto& pair : pairs()) {
+        INFO(ctrl3d::tests::sharedBy(*kernel, assembly, pair));
+        CHECK(false);
+    }
     for (Component each : assembly.components()) {
         if (each.name.rfind("Hex nut", 0) != 0) continue;
         each.placement = each.placement * Transform::translation(4.0, -8.0, 0.0);
         assembly.setComponent(each.id, each);
-        CHECK(pairs() > 0);
+        CHECK_FALSE(pairs().empty());
         break;
     }
     // Its drawing: everything on the paper and drawn, each dimension at its model's edges.

@@ -23,7 +23,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - A STEP assembly can be taken apart into parts and sub-assemblies with their names and colours (MCP `import_step_assembly`).
 - Mates to straight and round edges and to corners, in any pair with faces. A component is first only shifted to its place and turned only when it has to be.
 - STEP export of assemblies with names, colours and sub-assemblies, every part once: the file of a hall is almost ten times smaller.
-- Interference lists all components that run into each other; parts that only touch are no longer reported. Clashes checks routes, ducts, trays, platforms and equipment with their clearance.
+- Interference lists all components that run into each other; parts that only touch are no longer reported. How deep a part may go into another follows from the mesh at that place, not from the size of the parts, so a screw through a large plate without a hole is found, and a part wholly inside another one too. Clashes checks routes, ducts, trays, platforms and equipment with their clearance.
 
 ### Sheet metal
 - Edge flanges on every kind of edge: walls on walls, tabs in windows, round edges, collars on holes, rolled parts and sheets drawn from their edge; with gaps, mitres, reliefs, return lips, gussets and corner closing.
@@ -46,6 +46,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Crane runways with fatigue, tube trusses and joints, beams on concrete walls, stairs and platforms on their own.
 - NC files (DSTV) of bars and plates, and wrap-around templates for round tubes.
 - IFC4 export for architects and structural engineers.
+- Overlaps in the models of halls and joints removed: bars of a strip foundation in the bends of their hoops, bars of a block in each other's bends, cleats of the jambs without a hole for one of the rail's bolts, washers on a neighbouring diagonal when the cells of a bracing differ, nuts in the web plates of a column between two aisles, the lowest purlins in the box gutter, bolts of sag rods in a rail of thicker sheet, and posts of a sloped truss that went into its top chord.
 - A hall or a frame as a structural model (IFC4) for a structural program: bars, hinges, supports, load cases and combinations.
 - A hall's wall with several crosses over one another has a strut between them; without it the columns between two naves were bent.
 

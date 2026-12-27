@@ -164,7 +164,8 @@ std::optional<JointModel> trussModel(const TubeTruss& g, std::string* error) {
         FrameNode low = node(bar.a), high = node(bar.b);
         if (low.y > high.y) std::swap(low, high);
         const bool post = bar.role == "post";
-        const double way = high.x > low.x ? 1.0 : -1.0;          // from the bottom up
+        // From the bottom up; a post of the right half stands turned round, for its end follows the chord.
+        const double way = post ? (high.x > mid + 1e-6 ? -1.0 : 1.0) : high.x > low.x ? 1.0 : -1.0;
         const Vec topWay = high.x < mid - 1e-6 || (std::fabs(high.x - mid) < 1e-6 && way > 0.0) ? along1 : Vec{along1[0], -along1[1], 0};
         const Vec axis0 = unit({high.x - low.x, high.y - low.y, 0});
         // How far along each chord's face its foot is moved off the node.

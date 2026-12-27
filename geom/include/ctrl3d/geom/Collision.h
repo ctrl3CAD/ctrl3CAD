@@ -26,8 +26,11 @@ struct CollisionPair {
 //
 // Meshes are flat pieces laid over round surfaces, so a pin in its hole
 // already cuts into the hole's facets a little. Two bodies count as
-// colliding only when they go into each other deeper than the meshes can be
-// off: faces that touch, and round faces that fit, do not.
+// colliding only when they go into each other deeper than the meshes are
+// off right there, which is read from the mesh itself: faces that touch, and
+// round faces that fit, do not, whatever the size of the components, while a
+// thread through a large flat plate does. One body wholly inside another
+// counts too.
 class CollisionChecker {
 public:
     CollisionChecker();

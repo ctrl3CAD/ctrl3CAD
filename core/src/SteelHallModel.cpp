@@ -736,8 +736,10 @@ void addRod(std::vector<JointPart>& rods, const BoltSize& bolt, double length, c
 }
 
 // Between the lines of placePurlins, from the lowest one that has a field over it up; 'crown' when the
-// last line's rods go on over the ridge.
-void placeSag(JointModel& model, const SagLay& sag, const Purlin& p, const std::vector<std::array<Vec, 3>>& lines, const std::vector<double>& frames, bool fasteners, const std::vector<Transform>& halves) {
+// last line's rods go on over the ridge. 'endsOf' and 'jamb' as placePurlins has them: a line that takes an
+// opening's jambs may be of thicker sheet.
+void placeSag(JointModel& model, const SagLay& sag, const Purlin& p, const std::vector<std::array<Vec, 3>>& lines, const std::vector<double>& frames, bool fasteners, const std::vector<Transform>& halves,
+              const EndsOf& endsOf = {}, const JambShape& jamb = {}) {
     const auto s = rolledDimensions(p.kind, p.size);
     if (sag.each < 1 || !s || lines.size() < 2) return;
     const BoltSize& rod = *boltOf(sag.check.rod);
@@ -774,10 +776,15 @@ void placeSag(JointModel& model, const SagLay& sag, const Purlin& p, const std::
             // The web's middle of a line, its two faces along the way up.
             const auto middle = [&](std::size_t i, double z) { return plus(plus(lines[i][0], lines[i][1], s->h / 2.0), kHall, z); };
             const Vec up = unit(plus(lines[top][0], lines[first][0], -1.0)), n = lines[top][1];
+            const auto more = [&](std::size_t i) {
+                if (jamb.rail1.empty() || !endsOf) return 0.0;
+                const std::vector<PurlinEnds> own = endsOf(i, bay, back);
+                return std::any_of(own.begin(), own.end(), [](const PurlinEnds& e) { return e.up || e.down; }) ? jamb.more : 0.0;
+            };
+            // Away from its cleat a thicker sheet stands out further.
             const auto faces = [&](std::size_t i) {
-                const double against = -dot(lines[i][2], up);
-                if (!isBacked(p.kind)) return std::array<double, 2>{-s->tw / 2.0, s->tw / 2.0};
-                return against > 0.0 ? std::array<double, 2>{0.0, s->tw} : std::array<double, 2>{-s->tw, 0.0};
+                const double against = -dot(lines[i][2], up), low = isBacked(p.kind) ? 0.0 : -s->tw / 2.0, high = s->tw + low + more(i);
+                return against > 0.0 ? std::array<double, 2>{low, high} : std::array<double, 2>{-high, -low};
             };
             const auto nut = [&](const Vec& on, const Vec& way) {
                 if (!fasteners) return;
@@ -807,7 +814,7 @@ void placeSag(JointModel& model, const SagLay& sag, const Purlin& p, const std::
                     tube.places = {half * along(foot, up)};
                     put(model, {tube}, {Transform{}});
                     // Under one field alone the bracket's second hole has a bolt.
-                    if (field == first && fasteners) spare.add(half.apply(plus(plus(middle(field, 2.0 * (z0 + at1) - z), up, faces(field)[1]), up, t)), turned(half, up), t + s->tw);
+                    if (field == first && fasteners) spare.add(half.apply(plus(plus(middle(field, 2.0 * (z0 + at1) - z), up, faces(field)[1]), up, t)), turned(half, up), t + s->tw + more(field));
                 }
                 if (!tied) continue;
                 const Vec stands = plus(plus(middle(top - 1, z0 + at1), up, faces(top - 1)[1]), n, -g);
@@ -827,7 +834,7 @@ void placeSag(JointModel& model, const SagLay& sag, const Purlin& p, const std::
                     if (!fasteners) continue;
                     const Vec under = turned(half, {-n[0], -n[1], -n[2]});
                     for (const Vec& each : {a, b}) bolts.add(half.apply(plus(each, n, -flatThick)), under, flatThick + t);
-                    for (const double aside : {-32.0, 32.0}) bolts.add(half.apply(plus(plus(plus(heel, n, g), down, t), kHall, aside)), turned(half, down), t + s->tw);
+                    for (const double aside : {-32.0, 32.0}) bolts.add(half.apply(plus(plus(plus(heel, n, g), down, t), kHall, aside)), turned(half, down), t + s->tw + more(top));
                 }
             }
         }
@@ -921,8 +928,13 @@ bool crossBraces(JointModel& model, const HallBracing& b, const BracingBar& bar,
             // The bar's end clear of the web by 15 with all its width.
             double end = (std::max(plane.web / 2.0 + 15.0, plane.clear) + leg * std::fabs(u.x)) / u.y;
             // Where two bars of neighbouring cells come to one node, each has the nuts of the other beside it.
-            if (const double sin2 = 2.0 * std::fabs(u.x) * u.y; nodes.size() > 2 && std::fabs(u.x) < u.y && sin2 > 0.05)
-                end = std::max(end, (std::max(g->g, leg - g->g) + fastenerOf(j.size)->washerOuter / 2.0 + 4.0) / sin2 - j.e1);
+            // The cells beside it need not be as long as its own.
+            for (const std::size_t beside : {i, i + 2}) {
+                if (beside == 0 || beside >= nodes.size()) continue;
+                const double other = nodes[beside] - nodes[beside - 1], between = std::atan(std::fabs(da) / S) + std::atan(other / S);
+                if (between < 0.05 || std::cos(between) <= 0.0) continue;
+                end = std::max(end, (std::max(g->g, leg - g->g) + fastenerOf(j.size)->washerOuter / 2.0 + 4.0) / std::sin(between) - j.e1);
+            }
             const Vec dir = plus({plane.e[0] * u.x, plane.e[1] * u.x, plane.e[2] * u.x}, kHall, u.y);
             const Vec off = up ? plane.n : Vec{-plane.n[0], -plane.n[1], -plane.n[2]};
             const Vec flat = cross(off, dir);                               // the leg's way across the bar
@@ -1025,6 +1037,7 @@ struct Braced {
     bool webPlate = false;
     double strut = 0.0;            // mm over the base: another strut there, where a lean-to's crosses end (0: none)
     std::vector<double> held;      // mm over the base: fly braces at the column's inside flange, for the gussets to keep clear of
+    bool platedTwice = false;      // its web plate on both sides: a column between two aisles
 };
 // How far apart the braced bays' frames stand, each distance once, and the bays that are so.
 std::vector<std::pair<double, std::vector<int>>> braceBays(const HallBracing& b, const Braced& f) {
@@ -1191,7 +1204,7 @@ bool braceWall(JointModel& model, const HallBracing& b, const BracingCheck& c, c
                 for (const double z : {0.0, 1.0}) {
                     const Vec way = {0, 0, z > 0.0 ? -1.0 : 1.0};
                     const Vec head = plus({holeAt(stiff, side).x, holeAt(stiff, side).y, z * spacing}, way, webHalf + 10.0);
-                    if (fasteners) throughWeb(ends, b, f, bay.apply(head), turned(bay, way), webHalf + 10.0 + col.tw / 2.0, 2.0 * webHalf + 20.0);
+                    if (fasteners) throughWeb(ends, b, f, bay.apply(head), turned(bay, way), webHalf + 10.0 + (f.platedTwice ? webHalf : col.tw / 2.0), 2.0 * webHalf + 20.0);
                 }
         }
         put(model, {eaves}, {Transform{}});
@@ -1425,7 +1438,15 @@ void frameOpenings(JointModel& model, const HallOpenings& o, const Purlin& rail,
                     // Under the rail's web (a Z's over it), from the channel's web past its flanges.
                     Sketch out = at({0, cleatAt(row), 0}, {0, 0, 1}, {1, 0, 0});
                     const double from = face + a * tw, to = face + a * (b + 10.0 + 2.0 * j.edge);
-                    rectangle(out, std::min(from, to), x - j.wide / 2.0, std::max(from, to), x + j.wide / 2.0);
+                    // Past the flanges it is as wide as the rail's bolts ask for, for the rail's middle is not the channel's.
+                    const double tips = face + a * (b + 5.0), around = cleat.apart / 2.0 + 1.5 * railBolt->d0, line = -(p.plane + j.rail / 2.0);
+                    const double low = x - j.wide / 2.0, high = x + j.wide / 2.0, wideLow = std::min(low, line - around), wideHigh = std::max(high, line + around);
+                    std::vector<Point2> round = {{from, low}};
+                    if (wideLow < low) round.insert(round.end(), {{tips, low}, {tips, wideLow}});
+                    round.insert(round.end(), {{to, wideLow}, {to, wideHigh}});
+                    if (wideHigh > high) round.insert(round.end(), {{tips, wideHigh}, {tips, high}});
+                    round.push_back({from, high});
+                    outline(out, round);
                     for (const double side : {-0.5, 0.5}) out.circles.push_back({{face + a * (b + 10.0 + j.edge), -(p.plane + j.rail / 2.0 + side * cleat.apart)}, railBolt->d0 / 2.0});
                     extrude(own, std::move(out), rail.cleat, "Jamb's cleat");
                 }
@@ -2116,11 +2137,12 @@ std::optional<AnnexParts> annexParts(const SteelHall& h, const HallCheck& c, Ann
         wallSag.free = [&](std::size_t field, int bay) {
             return out.placed.empty() || out.placed.front().opening.cell != bay || out.placed.front().opening.high < c.annexRails[field] - 60.0;
         };
-        placePurlins(out.steel, wallBars, h.rail, s.rails, frameAt, h.fasteners, {Transform{}}, [&](std::size_t line, int bay, bool) {
+        const EndsOf endsAt = [&](std::size_t line, int bay, bool) {
             const PurlinEnds whole = over(bay);
             return out.placed.empty() || out.placed.front().opening.cell != bay ? std::vector<PurlinEnds>{whole} : railPieces(out.placed.front().opening, static_cast<int>(line), whole);
-        }, jamb, wallSag);
-        placeSag(out.steel, wallSag, h.rail, s.rails, frameAt, h.fasteners, {Transform{}});
+        };
+        placePurlins(out.steel, wallBars, h.rail, s.rails, frameAt, h.fasteners, {Transform{}}, endsAt, jamb, wallSag);
+        placeSag(out.steel, wallSag, h.rail, s.rails, frameAt, h.fasteners, {Transform{}}, endsAt, jamb);
         wallBars.finish(out.steel, h.rail, beamName(h.rail.kind, h.rail.size) + " rail", "Rail", {}, jamb, h.fasteners, wallSag);
         wallSag.free = {};
         // On the floor with a plate and two anchors, as the jambs; their heads on the rafter's fins.
@@ -2424,7 +2446,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         // Past the corner's plate, and past the column's end, which leans in over the rafter's top the more the roof slopes.
         const double plateAt = (low / 2.0 + cornerAt.tp) / cos, leans = raf->h / 2.0 * tan + (cornerAt.columnTop + cornerAt.cap) * sin + 15.0;
         double clear = plateAt + std::max(45.0, leans) + firstHalf;
-        if (inner) clear = std::max(clear, (kValley / 2.0 + 15.0) / cos + purlinHigh * tan + firstHalf);
+        if (inner) clear = std::max(clear, (kValley / 2.0 + 15.0) / cos + (raf->h / 2.0 + purlinHigh) * tan + firstHalf);
         double far = c->frame.purlinsAt.back();
         if (w->high) far = std::min(far, f.span / cos - (low / 2.0 + joints.high->tp) / cos - 45.0 - firstHalf);
         for (const double at1 : c->frame.purlinsAt) {
@@ -2468,6 +2490,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     const auto bracedOf = [&](const WallSide* wall, bool inner) {
         const EndPlateJoint& corner = inner ? *joints.inner : wall != nullptr && wall->right && w->high ? *joints.high : joints.corner;
         Braced out{wall != nullptr ? wall->eaves : f.eaves, wall != nullptr ? wall->slope : slope, f.span, frameAt, inner ? *mid : *col, *raf, corner.tp, w->high ? joints.high->tp : joints.ridge.tp, f.haunchDepth, corner.webPlate, 0.0, {}};
+        out.platedTwice = inner;
         if (wall != nullptr)
             for (const int i : *wall->holds) out.held.push_back((*wall->rails)[static_cast<std::size_t>(i)]);
         if (wall != nullptr && lean && wall == &walls[static_cast<std::size_t>(h.annex.where - 1)]) out.strut = lean->strut;
@@ -2664,12 +2687,13 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     };
     for (const WallSide& wall : walls) {
         wallSag.free = [&](std::size_t field, int bay) { return freeOf(wall.right ? HallSide::Right : HallSide::Left, bay, *wall.rails, field); };
-        placePurlins(model, wallBars, h.rail, wall.on, frameAt, h.fasteners, {wall.half}, [&](std::size_t line, int bay, bool) {
+        const EndsOf ends = [&](std::size_t line, int bay, bool) {
             PurlinEnds e = over(bay);
             if (holdsAt(wall, line)) e.fly = {flyColumn(bay), flyColumn(bay)};
             return pieces(wall.right ? HallSide::Right : HallSide::Left, bay, static_cast<int>(line), e);
-        }, jamb, wallSag);
-        placeSag(model, wallSag, h.rail, wall.on, frameAt, h.fasteners, {wall.half});
+        };
+        placePurlins(model, wallBars, h.rail, wall.on, frameAt, h.fasteners, {wall.half}, ends, jamb, wallSag);
+        placeSag(model, wallSag, h.rail, wall.on, frameAt, h.fasteners, {wall.half}, ends, jamb);
     }
     wallBars.finish(model, h.rail, railName, "Rail", flyWall, jamb, h.fasteners, wallSag);
     // --- The gables --------------------------------------------------------------------------------------------------
@@ -2723,10 +2747,9 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
             for (const double y : cells[cell]) on.push_back({Vec{-end.plane, y, 0}, Vec{-1, 0, 0}, cleatWay(h.rail, {0, -1, 0})});
             for (const bool back : {false, true}) {
                 wallSag.free = [&](std::size_t field, int) { return freeOf(back ? HallSide::End : HallSide::Start, static_cast<int>(cell), cells[cell], field); };
-                placePurlins(model, bars, rail, on, {0.0, rail.span}, h.fasteners, {cellAt(back, cell)}, [&](std::size_t line, int, bool) {
-                    return pieces(back ? HallSide::End : HallSide::Start, static_cast<int>(cell), static_cast<int>(line), {});
-                }, jamb, wallSag);
-                placeSag(model, wallSag, rail, on, {0.0, rail.span}, h.fasteners, {cellAt(back, cell)});
+                const EndsOf ends = [&](std::size_t line, int, bool) { return pieces(back ? HallSide::End : HallSide::Start, static_cast<int>(cell), static_cast<int>(line), {}); };
+                placePurlins(model, bars, rail, on, {0.0, rail.span}, h.fasteners, {cellAt(back, cell)}, ends, jamb, wallSag);
+                placeSag(model, wallSag, rail, on, {0.0, rail.span}, h.fasteners, {cellAt(back, cell)}, ends, jamb);
             }
         }
         bars.finish(model, h.rail, beamName(h.rail.kind, h.rail.size) + " gable rail", "Rail", {}, jamb, h.fasteners, wallSag);
