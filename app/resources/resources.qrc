@@ -122,6 +122,7 @@
     <file alias="clashes.svg">icons/clashes.svg</file>
     <file alias="layout.svg">icons/layout.svg</file>
     <file alias="hydraulics.svg">icons/hydraulics.svg</file>
+    <file alias="profile-frame.svg">icons/profile-frame.svg</file>
     <file alias="linear-axis.svg">icons/linear-axis.svg</file>
     <file alias="motion.svg">icons/motion.svg</file>
     <file alias="sensor.svg">icons/sensor.svg</file>

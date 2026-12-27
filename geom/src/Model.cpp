@@ -5563,13 +5563,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
 core::MemberProfile memberProfileOf(const core::Feature& feature) {
     core::MemberProfile profile;
     const int kind = static_cast<int>(std::lround(param(feature, kParamProfile, 0.0)));
-    profile.kind = static_cast<core::MemberKind>(std::clamp(kind, 0, 6));
+    profile.kind = static_cast<core::MemberKind>(std::clamp(kind, 0, 7));
     profile.width = param(feature, kParamWidth, 40.0);
     profile.height = param(feature, kParamHeight, profile.width);
     profile.wall = param(feature, kParamWall, 3.0);
     profile.flange = param(feature, kParamFlange, 0.0);
     profile.root = param(feature, kParamRoot, 0.0);
     profile.turn = param(feature, kParamTurn, 0.0);
+    if (profile.kind == core::MemberKind::Slotted) return core::slottedMember(core::slottedOf(feature.params, feature.path), profile.turn);
     return profile;
 }
 

@@ -17,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "profiles_text.h"
 #include "ctrl3d/io/Packages.h"
 #include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/Kernel.h"
@@ -4789,6 +4790,40 @@ TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks
     CHECK(check["screw"]["rpm"].get<double>() > 0.0);
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
+}
+
+TEST_CASE("Aluminium profiles over MCP: the list, a member, a product and a frame") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_profiles_mcp", home = folder / "packages" / "profiles" / "some";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(home);
+    std::ofstream(home / "profiles.json") << kProfiles;
+    std::ofstream(home / "package.json") << R"({"id":"some","name":"profiles","category":"profiles","kind":"profiles","maker":"Maker","version":"1.0.0","summary":"s","licence":"l","source":"s"})";
+    const std::string packages = (folder / "packages").string();
+    const json list = call(server, "profile_list", {{"packages", packages}});
+    CHECK(list["count"] == 3);
+    CHECK(call(server, "profile_list", {{"packages", packages}, {"search", "80x40"}})["count"] == 1);
+    const json frame = call(server, "add_sketch", {{"plane", "Front"}, {"lines", json::array({json::array({0, 0, 500, 0})})}});
+    const json bar = call(server, "structural_member", {{"sketch", 5}, {"catalogue", "Profile 8 40x40 light"}, {"packages", packages}});
+    INFO(bar.dump());
+    const json cuts = call(server, "cut_list", json::object());
+    CHECK(cuts["rows"][0]["profile"] == "slotted");
+    CHECK(cuts["rows"][0]["size"] == "Maker Profile 8 40x40 light");
+    const json product = call(server, "library_product", {{"name", "Profile 8 80x40 light"}, {"length", 300}, {"packages", packages}, {"model", (folder / "p.ctrl3d").string()},
+                                                          {"drawing", (folder / "p.pdf").string()}});
+    CHECK(product["profile"]["width"] == 80.0);
+    CHECK(std::filesystem::file_size(folder / "p.pdf") > 1000);
+    const json plan = call(server, "profile_frame", {{"beam", "Profile 8 40x40 light"}, {"packages", packages}, {"levels", {400}}, {"load", 500}, {"plan_only", true}});
+    CHECK(plan["problems"].empty());
+    CHECK(plan["mass"].get<double>() > 10.0);
+    CHECK(plan["sag"].get<double>() > 0.0);
+    call(server, "new_assembly", {{"name", "A"}});
+    const json made = call(server, "profile_frame", {{"name", "F"}, {"beam", "Profile 8 40x40 light"}, {"packages", packages}, {"width", 500}, {"depth", 400}, {"height", 500}, {"folder", (folder / "parts").string()}});
+    CHECK(made["partsSaved"].get<int>() >= 8);
+    CHECK(made["model"]["components"].get<int>() > 50);
+    callExpectingToolError(server, "profile_frame", {{"beam", "no such profile"}, {"packages", packages}, {"plan_only", true}});
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);
 }
 
 TEST_CASE("a linear axis gets its joints; motion_study drives them; motion_video films it") {

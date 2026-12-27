@@ -225,6 +225,57 @@ core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, co
     return out;
 }
 
+core::Document slottedDrawing(DrawingBuilder& builder, const std::string& file, const core::SlottedProfile& p, double length, const core::Sheet& fresh) {
+    (void)builder;
+    core::Drawing drawing;
+    core::Sheet& sheet = drawing.sheets[0];
+    sheet = fresh;
+    sheet.views.clear(), sheet.annotations.clear(), sheet.tables.clear();
+    sheet.format = core::SheetFormat::A4, sheet.landscape = true;
+    if (sheet.titleHeight <= 0.0) sheet.titleHeight = 5.0;
+    const auto paper = sheet.size();
+    const double margin = core::styleOf(sheet.standard).margin, low = margin + sheet.titleBlock.layout.height + (sheet.titleBlock.layout.cells.empty() ? 36.0 : 0.0);
+    // The section on the left, as large as it goes; the piece on the right over the title block.
+    const double left = margin + 32.0, wide = 0.5 * paper[0] - left, high = paper[1] - 2.0 * margin - 48.0;
+    const auto scale = core::fittingScale(p.width, p.height, wide, high);
+    sheet.scaleNumerator = scale[0], sheet.scaleDenominator = scale[1];
+    const double k = sheet.scale(), mm = 1.0 / k, x = p.width / 2.0, y = p.height / 2.0;
+    core::DrawingView face = seenFrom(drawing, file, "front"), piece = seenFrom(drawing, file, "isometric");
+    face.position = {left + 4.0 + p.width * k / 2.0, margin + 22.0 + high / 2.0 + 2.0};
+    piece.position = {0.74 * paper[0], low + (paper[1] - margin - low) * 0.72};
+    const auto small = core::fittingScale((p.width + length) * 0.75, p.height + (p.width + length) * 0.5, 0.36 * paper[0], (paper[1] - margin - low) * 0.5);
+    piece.scale = small[0] / small[1];
+    face.tangentLines = piece.tangentLines = false;
+    sheet.views = {face, piece};
+    std::vector<core::Annotation> all;
+    const double turn = std::min(p.corner, p.module * 0.2);
+    all.push_back(measured(face.id, K::Horizontal, {-x, -y + turn}, {x, -y + turn}, {0.0, -y - 16.0 * mm}));
+    all.push_back(measured(face.id, K::Vertical, {-x + turn, -y}, {-x + turn, y}, {-x - 16.0 * mm, 0.0}));
+    // The opening of a slot on a side that has them, and how far the next one is.
+    using P = core::SlottedProfile;
+    const double s = (p.mouth > p.slot ? p.mouth : p.slot) / 2.0, first = -x + p.module / 2.0, second = -y + p.module / 2.0;
+    if ((p.closed & P::Top) == 0) all.push_back(measured(face.id, K::Horizontal, {first - s, y}, {first + s, y}, {first + s + 9.0 * mm, y + 8.0 * mm}));
+    if ((p.closed & P::Top) == 0 && p.width > p.module * 1.5) all.push_back(measured(face.id, K::Horizontal, {first + s, y}, {first + s + p.module, y}, {first + s + p.module / 2.0, y + 16.0 * mm}));
+    else if ((p.closed & P::Right) == 0 && p.height > p.module * 1.5) all.push_back(measured(face.id, K::Vertical, {x, second + s}, {x, second + s + p.module}, {x + 10.0 * mm, second + s + p.module / 2.0}));
+    put(drawing, std::move(all));
+    // What its maker says of it.
+    const core::SlottedValues v = core::valuesOf(p);
+    core::DrawingTable table;
+    table.id = 1, table.header = false, table.rowHeight = 6.0, table.widths = {24.0, 34.0};
+    const auto row = [&](const std::string& name, double value, const char* unit) {
+        if (value > 0.0) table.cells.push_back({name, number(value, sheet) + " " + unit});
+    };
+    if (!p.number.empty()) table.cells.push_back({"No.", p.number});
+    row("A", v.area / 100.0, "cm\xC2\xB2"), row("Ix", v.ix / 1e4, "cm\xE2\x81\xB4"), row("Iy", v.iy / 1e4, "cm\xE2\x81\xB4"), row("It", v.it / 1e4, "cm\xE2\x81\xB4");
+    row("m", v.mass, "kg/m");
+    table.cells.push_back({"T-slot", number(p.slot, sheet) + " / " + p.screw});
+    table.at = {paper[0] - margin - 58.0 - 4.0, low + 5.0};
+    sheet.tables = {table};
+    core::Document out(core::DocumentType::Drawing, "Product");
+    out.setDrawing(std::move(drawing));
+    return out;
+}
+
 core::Document robotDrawing(DrawingBuilder& builder, const std::string& file, const core::robot::RobotModel& robot, const core::Sheet& fresh) {
     core::Drawing drawing;
     core::Sheet& sheet = drawing.sheets[0];

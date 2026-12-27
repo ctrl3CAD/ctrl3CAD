@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "ctrl3d/core/Sketch.h"
+#include "ctrl3d/core/SlottedProfile.h"
 #include "ctrl3d/core/Toolbox.h"
 
 namespace ctrl3d::core {
@@ -18,6 +19,7 @@ enum class MemberKind {
     RoundBar = 4,   // solid circle: width is the diameter
     IBeam = 5,      // I or H: flanges as wide as width, height, web in 'wall', flanges in 'flange'
     Channel = 6,    // U: the web on the left, flanges as wide as width
+    Slotted = 7,    // an aluminium profile with T-slots out of a maker's catalogue
 };
 
 struct MemberProfile {
@@ -27,6 +29,7 @@ struct MemberProfile {
     double wall = 3.0;     // mm
     double flange = 0.0;   // I and U: the flanges' thickness, mm
     double root = 0.0;     // I and U: the radius between the web and a flange, mm
+    SlottedProfile slotted;  // of a slotted one: width and height are its own
     double turn = 0.0;     // the section turned about the bar, degrees, counter-clockwise as it is seen from its end
 };
 // How wide the bar is in the plane of the sketch, as it is turned, mm.
@@ -39,6 +42,11 @@ std::string sizeText(const MemberProfile& profile);
 const char* memberKindName(MemberKind kind);
 // An I beam or a channel of the toolbox ("ipe", "hea", "upe"... by its kind) in a size of its table.
 std::optional<MemberProfile> standardMember(ToolboxKind kind, const std::string& size);
+
+// A catalogue's profile as a member.
+MemberProfile slottedMember(const SlottedProfile& profile, double turn = 0.0);
+// kg/m by its maker, 0 for a bar whose mass goes by its volume.
+double massPerMetre(const MemberProfile& profile);
 
 // The cross-section, centred on the origin: x across, y square to the sketch
 // plane. Nothing, with 'error' set, when the sizes make no bar.

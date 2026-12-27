@@ -722,6 +722,14 @@ bool Document::setParams(FeatureId id, std::map<std::string, double> params) {
     return true;
 }
 
+bool Document::setPath(FeatureId id, std::string path) {
+    Feature* feature = findMutable(id);
+    if (feature == nullptr) return false;
+    feature->path = std::move(path);
+    m_modified = true;
+    return true;
+}
+
 bool Document::setType(FeatureId id, FeatureType type, std::map<std::string, double> params, std::string name) {
     Feature* feature = findMutable(id);
     if (feature == nullptr || feature->type == FeatureType::Sketch || type == FeatureType::Sketch) {

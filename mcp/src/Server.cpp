@@ -810,6 +810,31 @@ struct Server::Impl {
         if (const char* env = std::getenv("CTRL3D_PACKAGES")) return env;
         return (std::filesystem::temp_directory_path() / "ctrl3d_packages").string();
     }
+    // An aluminium profile of the installed packages by its name or part number.
+    static core::SlottedProfile slottedCalled(const json& args, const char* key) {
+        if (!args.contains(key) || !args[key].is_string()) throw ParamError(std::string("give '") + key + "', the name of an aluminium profile");
+        const std::string name = args[key].get<std::string>(), folder = packagesFolder(args);
+        const auto all = io::slottedProfiles(folder);
+        if (all.empty()) throw ToolError("No aluminium profiles are installed in " + folder + ": see 'library'");
+        const core::SlottedProfile* found = core::findSlotted(all, name);
+        if (found == nullptr) throw ToolError("There is no profile '" + name + "' in " + folder + ": profile_list names them");
+        return *found;
+    }
+    static json slottedJson(const core::SlottedProfile& p) {
+        const core::SlottedValues v = core::valuesOf(p);
+        json out{{"name", core::fullName(p)}, {"width", p.width}, {"height", p.height}, {"module", p.module}, {"slot", p.slot}, {"screw", p.screw},
+                 {"area", v.area}, {"Ix", v.ix}, {"Iy", v.iy}, {"mass", v.mass}};
+        if (v.it > 0.0) out["It"] = v.it;
+        if (!p.number.empty()) out["number"] = p.number;
+        if (!p.line.empty()) out["line"] = p.line;
+        if (p.closed != 0) {
+            json sides = json::array();
+            for (const auto& [bit, word] : {std::pair<unsigned, const char*>{1u, "bottom"}, {2u, "right"}, {4u, "top"}, {8u, "left"}})
+                if ((p.closed & bit) != 0) sides.push_back(word);
+            out["closed"] = sides;
+        }
+        return out;
+    }
     static std::string robotLibraryFolder(const json& args) {
         if (args.contains("library")) return args["library"].get<std::string>();
         if (const char* env = std::getenv("CTRL3D_ROBOTS")) return env;
@@ -2388,7 +2413,8 @@ struct Server::Impl {
             "centred on the line. 'profile' is rect_tube (default), round_tube, angle, flat_bar, round_bar, "
             "i_beam or channel; 'width' across in the sketch plane (the diameter of round ones), "
             "'height' square to it, 'wall' thickness (the web's), 'flange' thickness and 'root' radius of an I or a U; or 'standard' "
-            "as {type: ipe|hea|heb|hem|upe, size}. 'turn' the section by degrees. 'corner' of two bars: mitred (default), "
+            "as {type: ipe|hea|heb|hem|upe, size}; or 'catalogue' the name of an aluminium profile with T-slots of the downloaded library "
+            "('item Profile 8 40x40 light', a maker's part number; profile_list names them, 'packages' as in library), the size and mass its maker's. 'turn' the section by degrees. 'corner' of two bars: mitred (default), "
             "first_through, second_through (the other stops at its side) or square (they overlap). "
             "Ends are fitted to the bars they run into, also of earlier frames, unless 'fit' is false. Undoable.",
             objectSchema({{"sketch", {{"type", "integer"}}},
@@ -2401,6 +2427,8 @@ struct Server::Impl {
                           {"root", {{"type", "number"}}},
                           {"turn", {{"type", "number"}}},
                           {"standard", {{"type", "object"}, {"properties", {{"type", {{"type", "string"}}}, {"size", {{"type", "string"}}}}}}},
+                          {"catalogue", {{"type", "string"}}},
+                          {"packages", {{"type", "string"}}},
                           {"corner", {{"type", "string"}, {"enum", {"mitred", "first_through", "second_through", "square"}}}},
                           {"fit", {{"type", "boolean"}}},
                           {"miter", {{"type", "boolean"}, {"description", "false: the corners square"}}}},
@@ -2423,7 +2451,12 @@ struct Server::Impl {
                     throw ParamError("'profile' must be rect_tube, round_tube, angle, flat_bar, round_bar, i_beam or channel");
                 }
                 std::map<std::string, double> params;
-                if (args.contains("standard")) {
+                std::string words;
+                if (args.contains("catalogue")) {
+                    const core::SlottedProfile found = slottedCalled(args, "catalogue");
+                    params = core::slottedParams(found), words = core::slottedWords(found);
+                    params[geom::kParamProfile] = static_cast<double>(core::MemberKind::Slotted);
+                } else if (args.contains("standard")) {
                     const json& standard = args["standard"];
                     static const std::map<std::string, core::ToolboxKind> types = {{"ipe", core::ToolboxKind::IBeam}, {"hea", core::ToolboxKind::WideBeamA}, {"heb", core::ToolboxKind::WideBeamB},
                                                                                    {"hem", core::ToolboxKind::WideBeamM}, {"upe", core::ToolboxKind::Channel}};
@@ -2445,10 +2478,12 @@ struct Server::Impl {
                         params[name] = args[key].get<double>();
                     }
                 };
-                number("height", geom::kParamHeight);
-                number("wall", geom::kParamWall);
-                number("flange", geom::kParamFlange);
-                number("root", geom::kParamRoot);
+                if (!args.contains("catalogue")) {
+                    number("height", geom::kParamHeight);
+                    number("wall", geom::kParamWall);
+                    number("flange", geom::kParamFlange);
+                    number("root", geom::kParamRoot);
+                }
                 number("turn", geom::kParamTurn);
                 if (!args.contains("fit") || !args["fit"].is_boolean() || args["fit"].get<bool>()) {
                     params[geom::kParamTrim] = 1.0;
@@ -2467,7 +2502,7 @@ struct Server::Impl {
                 }
                 Feature probe;
                 probe.type = FeatureType::StructuralMember;
-                probe.params = params;
+                probe.params = params, probe.path = words;
                 std::string error;
                 const core::MemberProfile profile = geom::memberProfileOf(probe);
                 if (!core::memberSection(profile, &error) ||
@@ -2477,6 +2512,7 @@ struct Server::Impl {
                 auto command = std::make_unique<core::AddFeatureCommand>(
                     FeatureType::StructuralMember, "", std::move(params));
                 command->setSketches({sketchId});
+                command->setPath(words);
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });
@@ -2566,7 +2602,7 @@ struct Server::Impl {
             "and the length in mm; 'throat' sets the fillets' (by default 0.7 of the thinner wall).",
             objectSchema({{"stock", {{"type", "array"}, {"items", {{"type", "number"}}}}}, {"saw", {{"type", "number"}}}, {"throat", {{"type", "number"}}}}),
             [this](const json& args) {
-                static const char* const kinds[] = {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar", "i_beam", "channel"};
+                static const char* const kinds[] = {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar", "i_beam", "channel", "slotted"};
                 json rows = json::array();
                 double total = 0.0;
                 if (!kernel->isExact()) {
@@ -6738,6 +6774,78 @@ struct Server::Impl {
                 out["model"] = modelJson();
                 return out;
             });
+        add("profile_list",
+            "The aluminium profiles with T-slots of the makers' packages installed by 'library' (category profiles) in 'packages': name, sides, module and slot in mm, "
+            "the screw of the slot, A mm2, Ix Iy It mm4, mass kg/m, which sides are closed. 'search' words in the name, line or number; 'maker'.",
+            objectSchema({{"search", {{"type", "string"}}}, {"maker", {{"type", "string"}}}, {"packages", {{"type", "string"}}}}), [](const json& args) {
+                const auto lower = [](std::string text) {
+                    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    return text;
+                };
+                std::vector<std::string> words;
+                std::istringstream in(lower(args.value("search", std::string())));
+                for (std::string word; in >> word;) words.push_back(word);
+                const std::string maker = lower(args.value("maker", std::string()));
+                json rows = json::array();
+                for (const auto& p : io::slottedProfiles(packagesFolder(args))) {
+                    const std::string all = lower(core::fullName(p) + " " + p.line + " " + p.number);
+                    if (!maker.empty() && lower(p.maker).find(maker) == std::string::npos) continue;
+                    if (std::all_of(words.begin(), words.end(), [&](const std::string& word) { return all.find(word) != std::string::npos; })) rows.push_back(slottedJson(p));
+                }
+                return json{{"count", rows.size()}, {"profiles", rows}};
+            });
+        add("profile_frame",
+            "Puts an aluminium frame together in the open assembly: four posts of 'post' and beams of 'beam' between them (names of profile_list, of one line; no 'post': the beams'), "
+            "'width' x 'depth' x 'height' mm outside with its feet, along X, Z and Y. Beams go round at the top, at every height of 'levels' and at 'lowest' (the top of the beams, mm over "
+            "the floor; 0 none; left out: as low as the brackets allow), 'across' bars from front to back in each level but the lowest; brackets with screws and T-nuts in every corner, 'feet' and 'caps' (true). Beams of an oblong profile stand on edge, 'flat' lays them. 'load' N spread "
+            "over a level gives the sag and stress of its weakest beam, held as if it could turn at its ends. Answers the cut list, bars of 'stock' mm (6000) to buy, parts and mass. "
+            "Brackets, nuts, feet and caps are drawn in a general form, not a maker's. Saved into 'folder', named '<name>: <part>'; the same 'name' again replaces it. 'at' [x, y, z]. 'plan_only' lays nothing. Undoable.",
+            objectSchema({{"name", {{"type", "string"}}}, {"beam", {{"type", "string"}}}, {"post", {{"type", "string"}}}, {"packages", {{"type", "string"}}},
+                          {"width", {{"type", "number"}}}, {"depth", {{"type", "number"}}}, {"height", {{"type", "number"}}}, {"levels", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"lowest", {{"type", "number"}}}, {"across", {{"type", "integer"}}}, {"feet", {{"type", "boolean"}}}, {"caps", {{"type", "boolean"}}}, {"flat", {{"type", "boolean"}}}, {"load", {{"type", "number"}}},
+                          {"stock", {{"type", "number"}}}, {"at", {{"type", "array"}, {"items", {{"type", "number"}}}}}, {"folder", {{"type", "string"}}}, {"plan_only", {{"type", "boolean"}}}}, {"beam"}),
+            [this](const json& args) {
+                core::ProfileFrameSpec spec;
+                spec.beam = slottedCalled(args, "beam");
+                if (args.contains("post")) spec.post = slottedCalled(args, "post");
+                spec.width = args.value("width", spec.width), spec.depth = args.value("depth", spec.depth), spec.height = args.value("height", spec.height);
+                spec.levels = args.value("levels", spec.levels), spec.lowest = args.value("lowest", spec.lowest), spec.across = args.value("across", 0);
+                spec.feet = args.value("feet", true), spec.caps = args.value("caps", true), spec.flat = args.value("flat", false), spec.load = args.value("load", 0.0), spec.stock = args.value("stock", 6000.0);
+                if (args.contains("at")) {
+                    if (!args["at"].is_array() || args["at"].size() != 3) throw ParamError("'at' is [x, y, z]");
+                    spec.at = args["at"].get<std::array<double, 3>>();
+                }
+                const std::string name = args.value("name", std::string("Frame"));
+                const auto report = [&](const core::ProfileFramePlan& plan) {
+                    const auto round3 = [](double v) { return std::round(v * 1000.0) / 1000.0; };
+                    json bars = json::array(), parts = json::array(), buy = json::array();
+                    for (const auto& each : plan.bars) bars.push_back({{"profile", each.profile}, {"length", each.length}, {"count", each.count}});
+                    for (const auto& each : plan.parts) parts.push_back({{"name", each.name}, {"count", each.count}, {"mass", round3(each.mass)}});
+                    for (const auto& [profile, stock] : plan.cutting) {
+                        json all = json::array();
+                        for (const auto& each : stock) {
+                            json pieces = json::array();
+                            for (const auto& piece : each.cuts) pieces.push_back(piece.second);
+                            all.push_back({{"pieces", pieces}, {"left", round3(each.rest)}});
+                        }
+                        buy.push_back({{"profile", profile}, {"length", spec.stock}, {"bars", all}});
+                    }
+                    return json{{"name", name}, {"mass", round3(plan.mass)}, {"cutList", bars}, {"buy", buy}, {"parts", parts}, {"sag", round3(plan.sag)}, {"stress", round3(plan.stress)},
+                                {"span", round3(plan.span)}, {"warnings", plan.warnings}, {"problems", plan.problems}};
+                };
+                if (args.value("plan_only", false)) return report(core::planProfileFrame(spec));
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly; use new_assembly");
+                if (!args.contains("folder")) throw ParamError("give 'folder' for the parts");
+                std::string error;
+                auto made = io::makeProfileFrame(document, name, spec, args["folder"].get<std::string>(), error);
+                if (!made) throw ToolError("The frame cannot be put together: " + error);
+                if (!history.execute(document, std::make_unique<core::SetRouteCommand>(made->components, made->mates, made->properties, "Aluminium frame " + name)))
+                    throw ToolError("The frame could not be placed");
+                json out = report(made->plan);
+                out["partsSaved"] = made->parts;
+                out["model"] = modelJson();
+                return out;
+            });
         add("linear_check",
             "Checks a linear guide and a ball screw without laying anything: guide 'size', 'long', 'rails', 'carriages', "
             "'rail_spacing', 'carriage_spacing', 'load' (N), 'at_along', 'at_across', 'stroke', 'cycles_per_minute', 'load_factor'; "
@@ -7726,9 +7834,9 @@ struct Server::Impl {
             });
         add("library_product",
             "A product of the library as a model and a drawing with its main dimensions: 'name' is a motor's or a gearbox's name as drives.json has it ('1FK7042-2AF71', 'PLE080 i=5'; a motor with several mountings ends with one: '90 LP/4 B3') or a "
-            "robot's id. 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive, made of features by the maker's dimension sheet; an assembly (*.ctrl3dasm) for a robot. "
+            "robot's id, or an aluminium profile of profile_list ('length' mm of it, 200). 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive, made of features by the maker's dimension sheet; an assembly (*.ctrl3dasm) for a robot. "
             "'drawing' saves its sheet: *.ctrl3ddrw (with 'model'), *.pdf, *.svg or *.dxf. Returns its dimensions in mm.",
-            objectSchema({{"name", {{"type", "string"}}}, {"packages", {{"type", "string"}}}, {"library", {{"type", "string"}, {"description", "Folder of the robots, as in place_robot"}}}, {"model", {{"type", "string"}}},
+            objectSchema({{"name", {{"type", "string"}}}, {"length", {{"type", "number"}}}, {"packages", {{"type", "string"}}}, {"library", {{"type", "string"}, {"description", "Folder of the robots, as in place_robot"}}}, {"model", {{"type", "string"}}},
                           {"drawing", {{"type", "string"}}}}, {"name"}),
             [this](const json& args) {
                 const std::string name = args["name"].get<std::string>(), packages = packagesFolder(args);
@@ -7742,7 +7850,18 @@ struct Server::Impl {
                 std::optional<core::Document> model;
                 std::optional<core::robot::RobotModel> robot;
                 json out{{"name", name}};
-                if (shape != nullptr) {
+                std::optional<core::SlottedProfile> slotted;
+                const double length = args.value("length", 200.0);
+                if (shape == nullptr) {
+                    const auto profiles = io::slottedProfiles(packages);
+                    if (const auto* found = core::findSlotted(profiles, name)) slotted = *found;
+                }
+                if (slotted) {
+                    model = core::slottedPart(*slotted, length);
+                    if (!model) throw ToolError("'length' is more than 0");
+                    maker = slotted->maker, mass = core::valuesOf(*slotted).mass * length / 1000.0;
+                    out["maker"] = maker, out["profile"] = slottedJson(*slotted), out["length"] = length;
+                } else if (shape != nullptr) {
                     model = core::drivePart(*shape, maker + " " + name);
                     if (!model) throw ToolError("The library does not say how big " + name + " is");
                     out["maker"] = maker;
@@ -7776,7 +7895,7 @@ struct Server::Impl {
                     core::Sheet fresh;
                     fresh.titleBlock.fields["title"] = robot ? robot->name : name, fresh.titleBlock.fields["company"] = robot ? robot->maker : maker;
                     if (mass > 0.0) fresh.titleBlock.fields["mass"] = core::formatValue(mass, -1, core::DrawingStandard::ISO) + " kg";
-                    core::Document sheet = robot ? geom::robotDrawing(drawingBuilder, file, *robot, fresh) : geom::driveDrawing(drawingBuilder, file, *shape, fresh);
+                    core::Document sheet = robot ? geom::robotDrawing(drawingBuilder, file, *robot, fresh) : slotted ? geom::slottedDrawing(drawingBuilder, file, *slotted, length, fresh) : geom::driveDrawing(drawingBuilder, file, *shape, fresh);
                     const std::string kind = std::filesystem::path(target).extension().string();
                     if (kind == ".ctrl3ddrw") {
                         if (!keep) throw ParamError("a *.ctrl3ddrw needs 'model', the file it shows");

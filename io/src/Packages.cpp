@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <tuple>
 
 #include <nlohmann/json.hpp>
 
@@ -437,6 +438,55 @@ core::DriveCatalogue driveCatalogue(const std::string& folder) {
             out.motors.insert(out.motors.end(), one->motors.begin(), one->motors.end());
             out.gearboxes.insert(out.gearboxes.end(), one->gearboxes.begin(), one->gearboxes.end());
         }
+    }
+    return out;
+}
+
+std::optional<std::vector<core::SlottedProfile>> readProfiles(const std::string& text, std::string* error) {
+    const json j = json::parse(text, nullptr, false);
+    const auto all = j.is_object() ? j.find("profiles") : j.end();
+    if (!j.is_object() || all == j.end() || !all->is_array()) {
+        if (error != nullptr) *error = "it holds no profiles";
+        return std::nullopt;
+    }
+    std::vector<core::SlottedProfile> out;
+    for (const json& each : *all) {
+        if (!each.is_object()) continue;
+        using P = core::SlottedProfile;
+        P p;
+        p.maker = textOf(j, "maker"), p.material = textOf(j, "material");
+        p.name = textOf(each, "name"), p.number = textOf(each, "number"), p.line = textOf(each, "line"), p.screw = textOf(each, "screw");
+        const auto inside = each.find("section");
+        const json& in = inside != each.end() && inside->is_object() ? *inside : each;
+        const std::tuple<const json&, const char*, double P::*> numbers[] = {
+            {each, "width", &P::width}, {each, "height", &P::height}, {each, "module", &P::module}, {each, "slot", &P::slot}, {each, "mouth", &P::mouth},
+            {each, "area", &P::area}, {each, "ix", &P::ix}, {each, "iy", &P::iy}, {each, "it", &P::it}, {each, "mass", &P::mass},
+            {in, "lip", &P::lip}, {in, "inner", &P::inner}, {in, "shoulder", &P::shoulder}, {in, "depth", &P::depth}, {in, "core", &P::core}, {in, "corner", &P::corner},
+            {in, "wall", &P::wall}, {in, "chamber", &P::chamber}, {in, "room", &P::room}, {in, "room_width", &P::roomWidth}, {in, "centre", &P::centre}};
+        for (const auto& [from, name, member] : numbers) {
+            const double value = numberOf(from, name);
+            p.*member = std::isfinite(value) && value > 0.0 && value < 1e10 ? value : 0.0;
+        }
+        if (const auto closed = each.find("closed"); closed != each.end() && closed->is_array())
+            for (const json& side : *closed)
+                if (side.is_string()) {
+                    const std::string word = side.get<std::string>();
+                    p.closed |= word == "bottom" ? P::Bottom : word == "right" ? P::Right : word == "top" ? P::Top : word == "left" ? P::Left : 0u;
+                }
+        // Its words are kept as one text.
+        for (std::string* word : {&p.maker, &p.name, &p.number, &p.line, &p.screw, &p.material}) std::replace(word->begin(), word->end(), '|', '/');
+        if (!p.name.empty() && core::slottedSection(p)) out.push_back(std::move(p));
+    }
+    return out;
+}
+
+std::vector<core::SlottedProfile> slottedProfiles(const std::string& folder) {
+    std::vector<core::SlottedProfile> out;
+    for (const Package& each : installedPackages(folder)) {
+        if (each.kind != "profiles") continue;
+        const auto text = readAll(pathOf(folder + "/" + each.folder() + "/profiles.json"));
+        if (!text) continue;
+        if (auto some = readProfiles(*text)) out.insert(out.end(), std::make_move_iterator(some->begin()), std::make_move_iterator(some->end()));
     }
     return out;
 }

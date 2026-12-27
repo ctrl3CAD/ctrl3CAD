@@ -80,7 +80,8 @@ struct Feature {
     std::vector<FeatureId> sketches;
     // Features a LinearPattern, CircularPattern or Mirror repeats.
     std::vector<FeatureId> sources;
-    // Path of the file an Import feature reads (UTF-8).
+    // Path of the file an Import feature reads (UTF-8); the maker, name and number of the profile a
+    // StructuralMember takes from a catalogue (see slottedWords).
     std::string path;
 
     bool operator==(const Feature&) const = default;
