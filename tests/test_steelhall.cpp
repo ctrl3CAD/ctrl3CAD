@@ -31,6 +31,7 @@
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/JointFiles.h"
 #include "ctrl3d/io/Xlsx.h"
+#include "clash_volume.h"
 
 using namespace ctrl3d::core;
 using Catch::Approx;
@@ -947,7 +948,7 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
     CHECK(built.errors.empty());
     ctrl3d::geom::CollisionChecker checker;
     for (const auto& pair : checker.check(built.mesh, built.parts, assembly.components(), assembly.components(), {}, {})) {
-        INFO(assembly.findComponent(pair.a)->name << " in " << assembly.findComponent(pair.b)->name);
+        INFO(ctrl3d::tests::sharedBy(*kernel, assembly, pair));
         CHECK(false);
     }
     if (drawn) {

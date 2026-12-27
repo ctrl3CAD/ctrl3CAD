@@ -53,9 +53,8 @@ Box moved(const Box& box, const core::Transform& t) {
 struct Triangle {
     Vec v[3];
     double off = 0.0;  // how far the true surface may lie from it; 0 on a flat face
-    double border = 0.0;  // the same of the round faces it borders on: a flat face's hole has straight sides too
     Vec normal{0.0, 0.0, 0.0};
-    Vec in[3];  // it moved into its body by 'off' and a hair: what must cut another to collide
+    Vec in[3];  // it where the body is smaller by 'off' and a hair: what must cut another to collide
 };
 
 struct Node {
@@ -113,9 +112,10 @@ struct Collider {
 // edge whose ends have the normals n0 and n1 a curve bulges e . (n1 - n0) / 8. The normals are averaged over
 // the triangles of the same face that meet there at no more than a smooth surface's angle, so a flat face and
 // a sharp edge give nothing. 'corners' are the triangles' vertices in the mesh, 'faces' their faces; 'most'
-// is what the mesh was made to, 'hair' what flat faces may go into each other.
+// is what the mesh was made to, 'hair' what flat faces may go into each other,
+// 'rounding' how exact the corners are.
 void measureOff(std::vector<Triangle>& triangles, const std::vector<std::array<std::uint32_t, 3>>& corners,
-                const std::vector<std::uint32_t>& faces, double most, double hair) {
+                const std::vector<std::uint32_t>& faces, double most, double hair, double rounding) {
     constexpr double kSmooth = 0.766;  // cos 40 degrees
     std::vector<Vec> normals(triangles.size());
     std::vector<std::pair<std::uint64_t, std::uint32_t>> meet;  // face and vertex -> a triangle there
@@ -147,39 +147,62 @@ void measureOff(std::vector<Triangle>& triangles, const std::vector<std::array<s
             const double length = std::sqrt(dot(sum, sum));
             at[k] = length > 1e-14 ? Vec{sum[0] / length, sum[1] / length, sum[2] / length} : own;
         }
-        double bulge = 0.0;
+        // The corners are rounded, and a needle's normal with them: over its length that would look like a bulge.
+        double longest = 0.0, bulge = 0.0;
+        for (int k = 0; k < 3; ++k) {
+            const Vec edge = sub(tri.v[(k + 1) % 3], tri.v[k]);
+            longest = std::max(longest, std::sqrt(dot(edge, edge)));
+        }
+        const Vec twice = cross(sub(tri.v[1], tri.v[0]), sub(tri.v[2], tri.v[0]));
+        const double low = longest > 0.0 ? std::sqrt(dot(twice, twice)) / longest : 0.0;  // its height over the longest side
         for (int k = 0; k < 3; ++k) {
             const int next = (k + 1) % 3;
-            bulge = std::max(bulge, std::abs(dot(sub(tri.v[next], tri.v[k]), sub(at[next], at[k]))) / 8.0);
+            const Vec edge = sub(tri.v[next], tri.v[k]), turn = sub(at[next], at[k]);
+            const double by = std::abs(dot(edge, turn)), noise = 4.0 * rounding * std::sqrt(dot(edge, edge)) / std::max(low, 1e-9);
+            bulge = std::max(bulge, (by > noise ? by : std::min(by, 1.2 * low * std::sqrt(dot(turn, turn)))) / 8.0);
         }
         // Twice: at a face's border the normals are only half as far apart as they should be.
         tri.off = std::min(2.0 * bulge, most);
         tri.normal = own;
-        // Moved into the body, a pin's facets no longer cut those of the hole it fits, nor the flat face round it.
-        const double by = tri.off + hair;
-        for (int k = 0; k < 3; ++k) {
-            tri.in[k] = {tri.v[k][0] - own[0] * by, tri.v[k][1] - own[1] * by, tri.v[k][2] - own[2] * by};
-        }
     }
-    // Corners at the same place, to a micrometre, whatever face they belong to.
-    std::vector<std::pair<std::array<long long, 3>, double>> places;
-    const auto place = [](const Vec& p) {
-        return std::array<long long, 3>{std::llround(p[0] * 1e3), std::llround(p[1] * 1e3), std::llround(p[2] * 1e3)};
-    };
-    for (const Triangle& tri : triangles) {
-        if (tri.off <= hair) continue;
-        for (const Vec& p : tri.v) places.emplace_back(place(p), tri.off);
+    // The body made smaller by that much: every corner moves so that each of the faces meeting there goes in by
+    // its own 'off' and a hair. A hole grows and the flat face round it with it, and no face leaves its neighbours.
+    using Place = std::array<long long, 3>;  // to a micrometre
+    std::vector<std::pair<Place, std::uint32_t>> places;
+    places.reserve(triangles.size() * 3);
+    for (std::size_t t = 0; t < triangles.size(); ++t) {
+        for (std::uint32_t k = 0; k < 3; ++k) {
+            const Vec& p = triangles[t].v[k];
+            places.emplace_back(Place{std::llround(p[0] * 1e3), std::llround(p[1] * 1e3), std::llround(p[2] * 1e3)},
+                                static_cast<std::uint32_t>(t) * 3U + k);
+        }
     }
     std::sort(places.begin(), places.end());
-    if (places.empty()) return;
-    for (Triangle& tri : triangles) {
-        for (const Vec& p : tri.v) {
-            const auto key = place(p);
-            for (auto it = std::lower_bound(places.begin(), places.end(), std::make_pair(key, 0.0)); it != places.end() && it->first == key; ++it) {
-                tri.border = std::max(tri.border, it->second);
+    for (std::size_t from = 0, to = 0; from < places.size(); from = to) {
+        // The least squares of n . d = -by over the faces there, held down where they say nothing.
+        double m[3][3] = {}, r[3] = {}, largest = 0.0;
+        for (to = from; to < places.size() && places[to].first == places[from].first; ++to) {
+            const Triangle& tri = triangles[places[to].second / 3U];
+            const double by = tri.off + hair;
+            largest = std::max(largest, by);
+            for (int a = 0; a < 3; ++a) {
+                for (int b = 0; b < 3; ++b) m[a][b] += tri.normal[a] * tri.normal[b];
+                r[a] -= tri.normal[a] * by;
             }
         }
-        tri.border = std::max(0.0, tri.border - tri.off);
+        for (int a = 0; a < 3; ++a) m[a][a] += 1e-3 * static_cast<double>(to - from);
+        const Vec x{m[0][0], m[1][0], m[2][0]}, y{m[0][1], m[1][1], m[2][1]}, z{m[0][2], m[1][2], m[2][2]}, right{r[0], r[1], r[2]};
+        const double det = dot(x, cross(y, z));
+        Vec d{dot(right, cross(y, z)) / det, dot(x, cross(right, z)) / det, dot(x, cross(y, right)) / det};
+        const double length = std::sqrt(dot(d, d));
+        if (length > 4.0 * largest) {  // a needle's point would run away
+            for (double& each : d) each *= 4.0 * largest / length;
+        }
+        for (std::size_t k = from; k < to; ++k) {
+            Triangle& tri = triangles[places[k].second / 3U];
+            const Vec& p = tri.v[places[k].second % 3U];
+            tri.in[places[k].second % 3U] = {p[0] + d[0], p[1] + d[1], p[2] + d[2]};
+        }
     }
 }
 
@@ -240,22 +263,6 @@ bool cross(const Vec (&a)[3], const Vec (&b)[3], double depth, double along) {
     span(b, db, b0, b1);
     // More than what the rounding of a long part's mesh and place makes of edges that only touch.
     return (std::min(a1, b1) - std::max(a0, b0)) * std::sqrt(dot(line, line)) > along * std::abs(line[axis]) + 1e-3 * depth;
-}
-
-// The same of two triangles as they stand moved into their bodies, each a little more where the other's
-// face ends at a round one.
-bool cutsAcross(const Triangle& a, const Triangle& b, double depth) {
-    // What they share of the line where they meet is longer than the arcs are high, when it is not only those.
-    const double along = a.off + a.border + b.off + b.border;
-    if (a.border <= 0.0 && b.border <= 0.0) return cross(a.in, b.in, depth, along);
-    Vec p[3], q[3];
-    for (int k = 0; k < 3; ++k) {
-        for (int i = 0; i < 3; ++i) {
-            p[k][i] = a.in[k][i] - a.normal[i] * b.border;
-            q[k][i] = b.in[k][i] - b.normal[i] * a.border;
-        }
-    }
-    return cross(p, q, depth, along);
 }
 
 // The nearest two points of segments pq and rs: the squared distance.
@@ -500,7 +507,15 @@ std::vector<CollisionPair> CollisionChecker::check(const Mesh& mesh, const std::
                 collider.samples.push_back(inverse.apply(vertex(part.firstVertex + k * (vertices - 1) / 3)));
             }
         }
-        measureOff(collider.triangles, corners, faces, relativeDeflection * collider.size * 3.0, 0.01 + 5e-7 * collider.size);
+        double furthest = 0.0;  // from the origin, where the mesh's single precision is worst
+        for (const AssemblyPart& part : parts) {
+            if (part.component != id) continue;
+            for (std::size_t v = part.firstVertex; v < std::min(end3, part.firstVertex + part.vertices); ++v) {
+                const Vec p = vertex(v);
+                furthest = std::max({furthest, std::abs(p[0]), std::abs(p[1]), std::abs(p[2])});
+            }
+        }
+        measureOff(collider.triangles, corners, faces, relativeDeflection * collider.size * 3.0, 0.01 + 5e-7 * collider.size, 1.2e-7 * furthest);
         for (const Triangle& triangle : collider.triangles) {
             collider.off = std::max(collider.off, triangle.off);
         }
@@ -541,7 +556,7 @@ std::vector<CollisionPair> CollisionChecker::check(const Mesh& mesh, const std::
             if (first.nodes.empty() || second.nodes.empty()) {
                 continue;
             }
-            // The rounding of a large model, over what the triangles were moved into their bodies.
+            // The rounding of a large model, over what the bodies were made smaller by.
             const double hair = 0.02 + 1e-6 * (first.size + second.size);
             // b's coordinates into a's.
             const core::Transform across = placementIn(now, a)->inverse() * *placementIn(now, b);
@@ -559,14 +574,15 @@ std::vector<CollisionPair> CollisionChecker::check(const Mesh& mesh, const std::
                 if (leafA && leafB) {
                     for (int s = nodeB.first; s < nodeB.first + nodeB.count && !hit; ++s) {
                         Triangle other = second.triangles[static_cast<std::size_t>(s)];
-                        other.normal = sub(across.apply(other.normal), across.apply({0.0, 0.0, 0.0}));
                         for (int k = 0; k < 3; ++k) {
                             other.v[k] = across.apply(other.v[k]);
                             other.in[k] = across.apply(other.in[k]);
                         }
                         for (int t = nodeA.first; t < nodeA.first + nodeA.count && !hit; ++t) {
                             const Triangle& mine = first.triangles[static_cast<std::size_t>(t)];
-                            hit = cutsAcross(mine, other, hair) || (gap > 0.0 && near(mine, other, gap));
+                            // As the meshes stand they cut each other too: a thin sheet made smaller than it is thick is turned
+                            // inside out.
+                            hit = (cross(mine.in, other.in, hair, mine.off + other.off) && cross(mine.v, other.v, hair, mine.off + other.off)) || (gap > 0.0 && near(mine, other, gap));
                         }
                     }
                 } else if (leafB || (!leafA && dot(sub(nodeA.box.high, nodeA.box.low), sub(nodeA.box.high, nodeA.box.low)) >=

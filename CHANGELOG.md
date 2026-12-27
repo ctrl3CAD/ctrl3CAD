@@ -46,6 +46,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Crane runways with fatigue, tube trusses and joints, beams on concrete walls, stairs and platforms on their own.
 - NC files (DSTV) of bars and plates, and wrap-around templates for round tubes.
 - IFC4 export for architects and structural engineers.
+- Overlaps in the models of halls and joints removed: bars of a strip foundation in the bends of their hoops, bars of a block in each other's bends, cleats of the jambs without a hole for one of the rail's bolts, washers on a neighbouring diagonal when the cells of a bracing differ, nuts in the web plates of a column between two aisles, the lowest purlins in the box gutter, bolts of sag rods in a rail of thicker sheet, and posts of a sloped truss that went into its top chord.
 - A hall or a frame as a structural model (IFC4) for a structural program: bars, hinges, supports, load cases and combinations.
 - A hall's wall with several crosses over one another has a strut between them; without it the columns between two naves were bent.
 
