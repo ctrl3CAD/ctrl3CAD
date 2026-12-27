@@ -23,7 +23,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - A STEP assembly can be taken apart into parts and sub-assemblies with their names and colours (MCP `import_step_assembly`).
 - Mates to straight and round edges and to corners, in any pair with faces. A component is first only shifted to its place and turned only when it has to be.
 - STEP export of assemblies with names, colours and sub-assemblies, every part once: the file of a hall is almost ten times smaller.
-- Interference lists all components that run into each other; parts that only touch are no longer reported. Clashes checks routes, ducts, trays, platforms and equipment with their clearance.
+- Interference lists all components that run into each other; parts that only touch are no longer reported. How deep a part may go into another follows from the mesh at that place, not from the size of the parts, so a screw through a large plate without a hole is found, and a part wholly inside another one too. Clashes checks routes, ducts, trays, platforms and equipment with their clearance.
 
 ### Sheet metal
 - Edge flanges on every kind of edge: walls on walls, tabs in windows, round edges, collars on holes, rolled parts and sheets drawn from their edge; with gaps, mitres, reliefs, return lips, gussets and corner closing.

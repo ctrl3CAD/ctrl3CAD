@@ -83,9 +83,9 @@ TEST_CASE("boxes that go into each other collide; boxes that touch or stand apar
     // A dent no deeper than the meshes may be off is not a collision.
     now = scene.components;
     now[3].placement = Transform::translation(10, 10, 50);
-    now[2].placement = Transform::translation(40, 40, 9.9);
+    now[2].placement = Transform::translation(40, 40, 9.99);
     CHECK(checker.check(scene.mesh, scene.parts, scene.components, now, {}, {}).empty());
-    now[2].placement = Transform::translation(40, 40, 8.0);
+    now[2].placement = Transform::translation(40, 40, 9.9);
     CHECK(checker.check(scene.mesh, scene.parts, scene.components, now, {}, {}).size() == 1);
 }
 
@@ -98,6 +98,21 @@ TEST_CASE("a box wholly through a thin plate collides although no corner is insi
         checker.check(scene.mesh, scene.parts, scene.components, scene.components, {bar}, {});
     REQUIRE(pairs.size() == 1);
     CHECK(pairs[0] == geom::CollisionPair{plate, bar});
+}
+
+TEST_CASE("the size of a component does not hide a small one that runs into it") {
+    Scene scene;
+    const ComponentId plate = scene.add(3000, 2000, 5, Transform{});
+    const ComponentId pin = scene.add(2, 2, 6, Transform::translation(1000, 700, 4.7));  // 0.3 deep in the plate
+    const ComponentId nut = scene.add(3, 3, 2, Transform::translation(500, 500, 1.5));   // wholly in it
+    const ComponentId stands = scene.add(3, 3, 2, Transform::translation(600, 500, 5));  // on it
+    geom::CollisionChecker checker;
+    const std::vector<geom::CollisionPair> pairs =
+        checker.check(scene.mesh, scene.parts, scene.components, scene.components, {}, {});
+    REQUIRE(pairs.size() == 2);
+    CHECK(pairs[0] == geom::CollisionPair{plate, pin});
+    CHECK(pairs[1] == geom::CollisionPair{plate, nut});
+    CHECK(stands == 4);
 }
 
 TEST_CASE("a clearance counts components nearer than it as colliding: faces, edges and corners") {
