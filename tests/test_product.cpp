@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -65,6 +66,17 @@ const char* const kIec = R"({"maker":"Maker","source":"s","motors":[{"name":"M 1
      "shaft":38,"shaft_length":80,"key_width":10,"key_height":8,"key_over":41,"shaft_thread":12,"shaft_thread_depth":28}},
     {"name":"B5","size":{"frame":272,"body_length":409,"flange_round":300,"pilot":230,"pilot_height":4,"bolt_circle":265,"hole":15,"flange_thickness":20,"box_height":220,"shaft":38,"shaft_length":80,"key_width":10,"key_height":8,"key_over":41}}]}]})";
 
+// Geared motors, as NORD gives its NORDBLOC.1: sizes that many share stand once, by their names.
+const char* const kGeared = R"({"maker":"Maker","source":"s","sizes":{
+    "feet":{"shaft":60,"shaft_length":120,"key_width":18,"key_height":11,"key_length":100,"key_end":10,"frame":320,"box_height":242,"box_width":186,"box_length":186,"box_from":52,"motor_drop":11.5,"body_length":798,
+     "gear_length":306,"gear_width":348,"gear_top":147,"shaft_height":225,"foot_across":250,"foot_along":310,"foot_from_shaft":40,"foot_hole":22,"foot_end":27.5,"foot_width":340,"foot_length":365,"foot_pad":90,"foot_thickness":50},
+    "flange":{"shaft":35,"shaft_length":70,"frame":165,"box_height":142,"box_width":114,"box_length":114,"box_from":47,"body_length":489,"gear_length":228,"gear_width":190,"gear_top":92.5,"gear_bottom":114.5,
+     "flange_round":250,"flange_thickness":15,"pilot":180,"pilot_height":4,"bolt_circle":215,"hole":13.5}},"motors":[
+    {"name":"G - 80 i=10","type":"geared","power":0.55,"rated_torque":36,"peak_torque":90,"rated_speed":142,"ratio":10,"inertia":0.1,"mass":24,"forms":[{"name":"B3","size":"feet"},{"name":"F250","size":"flange"}]},
+    {"name":"G - 80 i=20","type":"geared","power":0.55,"rated_torque":73,"peak_torque":180,"rated_speed":71,"ratio":20,"inertia":0.4,"mass":24,"size":"flange"},
+    {"name":"G - 80 i=5","type":"geared","power":0.55,"rated_torque":18,"peak_torque":45,"rated_speed":284,"ratio":5,"inertia":0.02,"mass":24,"size":"flange"}],
+    "gearboxes":[{"name":"P","ratio":2,"torque":200,"efficiency":0.98,"input_speed":4000}]})";
+
 }  // namespace
 
 TEST_CASE("An IEC motor with feet or a flange", "[product][drawing]") {
@@ -107,6 +119,71 @@ TEST_CASE("An IEC motor with feet or a flange", "[product][drawing]") {
         CHECK(high[1] == Approx(220.0).margin(0.01));
         CHECK(high[2] - low[2] == Approx(489.0).margin(0.01));
     }
+}
+
+TEST_CASE("A geared motor on feet or behind a flange", "[product][drawing]") {
+    const Folder folder("ctrl3d_product_geared");
+    const auto catalogue = io::readDrives(kGeared);
+    REQUIRE(catalogue);
+    CHECK(catalogue->motors.at(0).geared);
+    CHECK(catalogue->motors.at(0).ratio == 10.0);
+    const auto products = core::driveProducts(*catalogue);
+    REQUIRE(products.size() == 5);  // with the gearbox
+    CHECK(products[2].shape.body == 489.0);  // a size of its name, without mountings
+    const auto kernel = geom::createKernel();
+    geom::DrawingBuilder builder(*kernel, load);
+    std::string error;
+    for (std::size_t at : {0, 1}) {
+        const core::DriveProduct& each = products[at];
+        INFO(each.name);
+        const bool feet = each.shape.feet();
+        REQUIRE(each.shape.geared());
+        CHECK(feet == (at == 0));
+        const auto part = core::drivePart(each.shape, each.name);
+        REQUIRE(part);
+        const std::string file = (folder.path / (std::to_string(at) + ".ctrl3d")).string();
+        REQUIRE(io::save(*part, file, error));
+        const core::Document sheet = geom::driveDrawing(builder, file, each.shape);
+        const auto all = values(sheet.drawing());
+        for (const double value : feet ? std::vector<double>{918, 120, 306, 310, 40, 250, 340, 348, 147, 225, 242, 320, 60, 11.5} : std::vector<double>{559, 70, 228, 15, 4, 180, 250, 190, 92.5, 114.5, 142, 165, 35, 13.5}) {
+            INFO(value);
+            CHECK(has(all, value));
+        }
+        CHECK(builder.draw(sheet.drawing(), 0).lost.empty());
+        if (!kernel->isExact()) continue;
+        const auto built = geom::buildModel(*kernel, *part);
+        CHECK(built.errors.empty());
+        const auto mesh = kernel->tessellate(built.shape);
+        REQUIRE_FALSE(mesh.positions.empty());
+        double low[3] = {1e9, 1e9, 1e9}, high[3] = {-1e9, -1e9, -1e9};
+        for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3)
+            for (std::size_t k = 0; k < 3; ++k) low[k] = std::min(low[k], double(mesh.positions[i + k])), high[k] = std::max(high[k], double(mesh.positions[i + k]));
+        CHECK(high[0] == Approx(feet ? 242.0 : 142.0).margin(0.01));  // the terminal box, at the side
+        CHECK(low[1] == Approx(feet ? -225.0 : -125.0).margin(0.3));
+        CHECK(low[2] == Approx(feet ? -798.0 : -489.0).margin(0.01));
+        CHECK(high[2] == Approx(feet ? 120.0 : 70.0).margin(0.01));
+    }
+}
+
+TEST_CASE("A geared motor is chosen by its output and takes no other gearbox", "[product]") {
+    const auto catalogue = io::readDrives(kGeared);
+    REQUIRE(catalogue);
+    core::DriveNeed need;
+    need.speed = 60.0, need.steadyTorque = 10.0, need.peakTorque = 12.0;
+    const auto choices = core::driveChoices(need, *catalogue, 1.5);
+    REQUIRE(choices.size() == 2);  // of the three ratios those that turn the least too fast
+    for (const core::DriveChoice& each : choices) {
+        CHECK(each.geared);
+        CHECK(each.gearbox.empty());
+        CHECK(each.motor != "G - 80 i=5");
+        CHECK(each.motorSpeed == 60.0);
+    }
+    need.speed = 100.0;
+    const auto faster = core::driveChoices(need, *catalogue, 1.5);
+    REQUIRE(faster.size() == 2);
+    CHECK(faster[0].ratio == (faster[0].motor == "G - 80 i=10" ? 10.0 : 5.0));
+    need.steadyTorque = 100.0, need.peakTorque = 100.0;
+    CHECK(core::driveChoices(need, *catalogue, 1.5).empty());
 }
 
 TEST_CASE("A drive's model is made by its maker's dimension sheet", "[product]") {
@@ -157,6 +234,7 @@ TEST_CASE("A maker's own model of a drive is unpacked, turned and drawn", "[prod
     REQUIRE(part);
     CHECK(part->features().back().type == core::FeatureType::Import);
     CHECK(std::filesystem::exists(folder.path / "shown.step"));
+    CHECK(part->properties().at("3D model") == "original");
     REQUIRE(io::save(*part, file, error));
     // A model that is not there: the part made by its dimensions; without those nothing, and why.
     core::DriveShape gone = made;
@@ -164,6 +242,7 @@ TEST_CASE("A maker's own model of a drive is unpacked, turned and drawn", "[prod
     const auto instead = io::driveDocument(gone, "motor", file, &error);
     REQUIRE(instead);
     CHECK(instead->features().size() > part->features().size());
+    CHECK(instead->properties().at("3D model") == "generated");
     core::DriveShape nothing;
     nothing.model = gone.model;
     CHECK_FALSE(io::driveDocument(nothing, "motor", file, &error));
@@ -184,6 +263,76 @@ TEST_CASE("A maker's own model of a drive is unpacked, turned and drawn", "[prod
     const auto picture = builder.draw(sheet.drawing(), 0);
     CHECK(picture.lost.empty());
     CHECK(picture.warnings.empty());
+}
+
+TEST_CASE("Dimensions hold on to a maker's model whose edges are broken", "[product][drawing]") {
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) return;
+    const Folder folder("ctrl3d_product_broken");
+    core::DriveShape shape = io::readDrives(kDrives)->motors.at(0).shape;
+    std::string error;
+    const std::string step = (folder.path / "maker.step").string(), file = (folder.path / "shown.ctrl3d").string();
+    // The back of the model lies 0.1 mm nearer than the dimension sheet says, and its edges are broken.
+    core::DriveShape real = shape;
+    real.body -= 0.1;
+    core::Document part = *core::drivePart(real, "maker");
+    core::Feature broken;
+    broken.type = core::FeatureType::Chamfer, broken.params["distance"] = 1.0;
+    const auto whole = kernel->tessellate(geom::buildModel(*kernel, part).shape);
+    for (std::size_t i = 0; i < whole.edges.size(); ++i) {
+        const auto& line = whole.edges[i];
+        bool back = line.size() >= 6;
+        for (std::size_t k = 2; k < line.size(); k += 3) back = back && std::abs(line[k] + real.body) < 1e-3;
+        if (back) broken.edges.push_back(static_cast<int>(i) + 1);
+    }
+    REQUIRE_FALSE(broken.edges.empty());
+    part.addFeature(std::move(broken));
+    const auto built = geom::buildModel(*kernel, part);
+    REQUIRE(built.errors.empty());
+    REQUIRE(kernel->exportStep(built.shape, step));
+    shape.model = step;
+    REQUIRE(io::save(*io::driveDocument(shape, "motor", file, &error), file, error));
+    geom::DrawingBuilder builder(*kernel, load);
+    const core::Document sheet = geom::driveDrawing(builder, file, shape, {});
+    CHECK(builder.draw(sheet.drawing(), 0).lost.empty());
+    // It still says what the dimension sheet does.
+    const auto& all = sheet.drawing().sheets.at(0).annotations;
+    CHECK(std::any_of(all.begin(), all.end(), [](const core::Annotation& each) { return each.kind == core::AnnotationKind::Horizontal && each.text == "174"; }));
+}
+
+TEST_CASE("A model stands once with the size that many products share", "[product]") {
+    const auto catalogue = io::readDrives(R"({"maker":"Maker","source":"s","sizes":{"a":{"shaft":20,"shaft_length":40,"pilot":80,"body_length":300,"model_kind":"original","model":{"file":"models/a.stpz","turn":[90,0,0]}},
+        "b":{"shaft":20,"shaft_length":40,"pilot":80,"body_length":300,"model_kind":"generated"}},"motors":[
+        {"name":"G i=5","type":"geared","rated_torque":10,"rated_speed":280,"ratio":5,"forms":[{"name":"F1","size":"a"},{"name":"F2","size":"b"}]},
+        {"name":"G i=10","type":"geared","rated_torque":20,"rated_speed":140,"ratio":10,"forms":[{"name":"F1","size":"a"},{"name":"F2","size":"b","model":{"file":"models/own.step"}}]}]})");
+    REQUIRE(catalogue);
+    const auto products = core::driveProducts(*catalogue);
+    REQUIRE(products.size() == 4);
+    CHECK(products[0].shape.original());
+    CHECK(products[0].shape.model == "models/a.stpz");
+    CHECK(products[2].shape.modelTurn[0] == 90.0);
+    CHECK_FALSE(products[1].shape.original());
+    CHECK(products[3].shape.model == "models/own.step");
+}
+
+TEST_CASE("A STEP file is read again when it has changed", "[product]") {
+    const Folder folder("ctrl3d_product_again");
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) return;
+    const std::string step = (folder.path / "part.step").string();
+    const auto high = [&] {
+        double out = -1e9;
+        const auto mesh = kernel->tessellate(kernel->importStep(step));
+        for (std::size_t i = 2; i < mesh.positions.size(); i += 3) out = std::max(out, double(mesh.positions[i]));
+        return out;
+    };
+    auto shape = io::readDrives(kDrives)->motors.at(0).shape;
+    REQUIRE(kernel->exportStep(geom::buildModel(*kernel, *core::drivePart(shape, "a")).shape, step));
+    CHECK(high() == Approx(40.0).margin(0.01));
+    shape.shaftLength = 123.0;
+    REQUIRE(kernel->exportStep(geom::buildModel(*kernel, *core::drivePart(shape, "b")).shape, step));
+    fs::last_write_time(step, fs::last_write_time(step) + std::chrono::seconds(2));
+    CHECK(high() == Approx(123.0).margin(0.01));
 }
 
 TEST_CASE("Packed models are unpacked only when they are whole", "[product]") {

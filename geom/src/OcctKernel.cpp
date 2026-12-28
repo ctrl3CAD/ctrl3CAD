@@ -5000,17 +5000,16 @@ public:
 
     Shape importStep(const std::string& path) override {
         // Reading a large file takes long and the model is rebuilt after
-        // every edit, so each file is read once per session.
-        const auto cached = m_imports.find(path);
-        if (cached != m_imports.end()) {
-            return cached->second;
+        // every edit, so each file is read once, and again when it has changed.
+        if (const Shape* cached = imported(path)) {
+            return *cached;
         }
         try {
             const Shape shape = readStep(path);
             if (shape.isNull()) {
                 return {};
             }
-            m_imports.emplace(path, shape);
+            m_imports.insert_or_assign(path, std::pair{onDisk(path), shape});
             return shape;
         } catch (const Standard_Failure&) {
             return {};
@@ -5042,9 +5041,8 @@ public:
     }
 
     Shape importBrep(const std::string& path) override {
-        const auto cached = m_imports.find(path);
-        if (cached != m_imports.end()) {
-            return cached->second;
+        if (const Shape* cached = imported(path)) {
+            return *cached;
         }
         try {
             TopoDS_Shape read;
@@ -5053,7 +5051,7 @@ public:
                 return {};
             }
             const Shape shape = wrap(read);
-            m_imports.emplace(path, shape);
+            m_imports.insert_or_assign(path, std::pair{onDisk(path), shape});
             return shape;
         } catch (const Standard_Failure&) {
             return {};
@@ -5276,7 +5274,18 @@ private:
         return static_cast<bool>(out);
     }
 #endif
-    std::map<std::string, Shape> m_imports;
+    // What was read of files, with the time and the size they had.
+    using OnDisk = std::pair<std::filesystem::file_time_type, std::uintmax_t>;
+    static OnDisk onDisk(const std::string& path) {
+        std::error_code ignored;
+        const std::filesystem::path file(std::u8string(path.begin(), path.end()));
+        return {std::filesystem::last_write_time(file, ignored), std::filesystem::file_size(file, ignored)};
+    }
+    const Shape* imported(const std::string& path) const {
+        const auto found = m_imports.find(path);
+        return found != m_imports.end() && found->second.first == onDisk(path) ? &found->second.second : nullptr;
+    }
+    std::map<std::string, std::pair<OnDisk, Shape>> m_imports;
 };
 
 }  // namespace

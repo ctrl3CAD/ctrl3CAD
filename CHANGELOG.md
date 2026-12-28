@@ -98,7 +98,10 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 ### Library and render
 - Library to Download: robots, motors, gearboxes and aluminium profiles with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
 - Every product of the library has a 3D model to turn and a drawing with its main dimensions; motors and gearboxes go into an assembly as parts (MCP `library_product`).
-- A package can carry the maker's own model of a motor or a gearbox: it is shown, drawn with its dimensions and placed instead of the simplified one, with its STEP file beside the part.
+- A package can carry the maker's own model of a motor or a gearbox: it is shown, drawn with its dimensions and placed instead of the simplified one, with its STEP file beside the part. The library says of every drive whether its 3D model is original or generated, can show only packages with original ones, and the part keeps it in its property *3D model*.
+- An imported STEP file that has changed on the disk is read again, without starting the program anew.
+- Parker SMH and NX servo motors with Parker's own 3D models. Dimensions of a drawing hold on to the broken edges of such a model and still say what the maker's dimension sheet does.
+- Geared motors: with feet or a flange, the housing of their gears, the motor behind it and its terminal box at the side, in the model and the drawing. *Drive Sizing* takes them by the torque and the speed of their output. NORD NORDBLOC.1, sizes SK 072 to SK 973, 0.12 to 37 kW.
 - IEC motors in the library, with feet (B3) or a flange (B5): one motor in the list for each mounting.
 - Drive Sizing chooses from the downloaded motors and gearboxes.
 - 65 aluminium profiles with T-slots by item, Bosch Rexroth, MiniTec and OpenBuilds: a piece of any length with its drawing and section values, and bars of a Structural Member.
