@@ -387,7 +387,7 @@ core::DriveShape shapeOf(const json& product, const json& shared) {
     if (!size->is_object()) return out;
     const std::pair<const char*, double core::DriveShape::*> known[] = {
         {"flange_square", &core::DriveShape::square}, {"flange_corners", &core::DriveShape::corners}, {"flange_thickness", &core::DriveShape::plate},
-        {"pilot", &core::DriveShape::pilot}, {"pilot_height", &core::DriveShape::pilotHeight}, {"bolt_circle", &core::DriveShape::circle}, {"hole", &core::DriveShape::hole},
+        {"pilot", &core::DriveShape::pilot}, {"pilot_height", &core::DriveShape::pilotHeight}, {"bolt_circle", &core::DriveShape::circle}, {"hole", &core::DriveShape::hole}, {"hole_count", &core::DriveShape::holeCount},
         {"thread", &core::DriveShape::thread}, {"thread_depth", &core::DriveShape::threadDepth}, {"shaft", &core::DriveShape::shaft}, {"shaft_length", &core::DriveShape::shaftLength},
         {"collar", &core::DriveShape::collar}, {"collar_length", &core::DriveShape::collarLength}, {"shaft_thread", &core::DriveShape::shaftThread}, {"shaft_thread_depth", &core::DriveShape::shaftThreadDepth},
         {"key_width", &core::DriveShape::keyWidth}, {"key_height", &core::DriveShape::keyHeight}, {"key_length", &core::DriveShape::keyLength}, {"key_end", &core::DriveShape::keyEnd}, {"key_over", &core::DriveShape::keyOver},

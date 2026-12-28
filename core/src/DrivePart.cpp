@@ -245,10 +245,12 @@ std::optional<Document> drivePart(const DriveShape& s, const std::string& name) 
         made(part, FeatureType::Extrude, std::move(key), {{"depth", s.keyHeight}}, "Key");
     }
     if (s.circle > 0.0 && (s.hole > 0.0 || s.thread > 0.0)) {
-        const double at = s.circle / 2.0 * std::sqrt(0.5);
         Sketch holes = on(0.0);
-        for (const double x : {-at, at})
-            for (const double y : {-at, at}) holes.circles.push_back({{x, y}, (s.hole > 0.0 ? s.hole : s.thread) / 2.0});
+        const int count = s.holes();
+        for (int i = 0; i < count; ++i) {
+            const double angle = (2.0 * i + 1.0) * std::acos(-1.0) / count;
+            holes.circles.push_back({{s.circle / 2.0 * std::cos(angle), s.circle / 2.0 * std::sin(angle)}, (s.hole > 0.0 ? s.hole : s.thread) / 2.0});
+        }
         const double plate = s.plate > 0.0 ? s.plate : s.iec() ? s.disc * 0.06 : s.square * 0.1;
         made(part, FeatureType::Cut, std::move(holes), {{"depth", s.hole > 0.0 ? plate : std::max(s.threadDepth, s.thread)}}, "Mounting holes");
     }

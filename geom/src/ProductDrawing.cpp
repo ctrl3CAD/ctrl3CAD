@@ -170,7 +170,9 @@ core::Document iecDrawing(const std::string& file, const core::DriveShape& s, co
         if (s.footWidth > 0.0) all.push_back(measured(face.id, K::Horizontal, {-s.footWidth / 2.0, -s.height}, {s.footWidth / 2.0, -s.height}, {0.0, floor_ - 17.0 * mm}));
     }
     if (s.disc > 0.0 && s.circle > 0.0) {
-        const double at = s.circle / 2.0 * std::sqrt(0.5);
+        // The hole its leader points at: right below, the nearest to the middle when there are more than four.
+        const double angle = kTurn / 2.0 / s.holes(), at = s.circle / 2.0 * std::sin(angle), low = s.circle / 2.0 * std::cos(angle);
+        const std::string times = std::to_string(s.holes()) + "\xC3\x97 ";
         core::Annotation ring;
         ring.view = face.id, ring.kind = K::Sketch, ring.shape = core::SketchShape::Polyline, ring.line = core::PaperLine::Centre, ring.closed = true;
         for (int i = 0; i < 72; ++i) ring.points.push_back({s.circle / 2.0 * std::cos(i * kTurn / 72.0), s.circle / 2.0 * std::sin(i * kTurn / 72.0)});
@@ -181,10 +183,10 @@ core::Document iecDrawing(const std::string& file, const core::DriveShape& s, co
         all.push_back(std::move(circle));
         core::Annotation hole;
         hole.view = face.id, hole.place = {at + 6.0 * mm, -down - 7.0 * mm};
-        if (s.hole > 0.0) hole.kind = K::Diameter, hole.centre = {at, -at}, hole.radius = s.hole / 2.0, hole.prefix = "4\xC3\x97 ";
+        if (s.hole > 0.0) hole.kind = K::Diameter, hole.centre = {at, -low}, hole.radius = s.hole / 2.0, hole.prefix = times;
         else {  // tapped into the face (B14)
-            hole.kind = K::Note, hole.points = {{at, -at}};
-            hole.text = "4\xC3\x97 M" + number(s.thread, sheet) + (s.threadDepth > 0.0 ? " \xC3\x97 " + number(s.threadDepth, sheet) : std::string());
+            hole.kind = K::Note, hole.points = {{at, -low}};
+            hole.text = times + "M" + number(s.thread, sheet) + (s.threadDepth > 0.0 ? " \xC3\x97 " + number(s.threadDepth, sheet) : std::string());
         }
         all.push_back(std::move(hole));
     }
@@ -282,7 +284,7 @@ core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, co
         core::Annotation hole;
         hole.view = face.id, hole.kind = K::Diameter, hole.centre = {at, at};
         hole.radius = (s.hole > 0.0 ? s.hole : s.thread) / 2.0;
-        hole.prefix = "4\xC3\x97 ";
+        hole.prefix = std::to_string(s.holes()) + "\xC3\x97 ";
         if (s.hole <= 0.0) hole.text = "M" + number(s.thread, sheet) + (s.threadDepth > 0.0 ? " \xC3\x97 " + number(s.threadDepth, sheet) : std::string());
         hole.place = {at + 9.0 * mm, up + 7.0 * mm};
         all.push_back(std::move(hole));

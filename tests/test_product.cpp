@@ -200,6 +200,38 @@ TEST_CASE("A geared motor on feet or behind a flange", "[product][drawing]") {
     }
 }
 
+TEST_CASE("A flange with eight holes", "[product][drawing]") {
+    const Folder folder("ctrl3d_product_eight");
+    const auto catalogue = io::readDrives(R"({"maker":"Maker","source":"s","motors":[{"name":"225 B5","type":"induction","rated_torque":238,"rated_speed":1485,"size":
+        {"shaft":60,"shaft_length":140,"frame":443,"body_length":742,"flange_round":450,"flange_thickness":20,"pilot":350,"pilot_height":5,"bolt_circle":400,"hole":18,"hole_count":8}}]})");
+    REQUIRE(catalogue);
+    const core::DriveShape shape = catalogue->motors.at(0).shape;
+    CHECK(shape.holes() == 8);
+    CHECK(core::DriveShape{}.holes() == 4);
+    const auto part = core::drivePart(shape, "225 B5");
+    REQUIRE(part);
+    int circles = 0;
+    for (const core::Feature& feature : part->features())
+        if (feature.sketch && feature.sketch->circles.size() == 8) {
+            for (const auto& circle : feature.sketch->circles) {
+                ++circles;
+                CHECK(std::hypot(circle.center.x, circle.center.y) == Approx(200.0));
+                CHECK(std::min(std::abs(circle.center.x), std::abs(circle.center.y)) == Approx(200.0 * std::sin(std::acos(-1.0) / 8.0)));
+            }
+        }
+    CHECK(circles == 8);
+    const auto kernel = geom::createKernel();
+    geom::DrawingBuilder builder(*kernel, load);
+    std::string error;
+    const std::string file = (folder.path / "eight.ctrl3d").string();
+    REQUIRE(io::save(*part, file, error));
+    const core::Document sheet = geom::driveDrawing(builder, file, shape);
+    bool said = false;
+    for (const core::Annotation& each : sheet.drawing().sheets.at(0).annotations) said = said || each.prefix == "8\xC3\x97 ";
+    CHECK(said);
+    CHECK(builder.draw(sheet.drawing(), 0).lost.empty());
+}
+
 TEST_CASE("A geared motor is chosen by its output and takes no other gearbox", "[product]") {
     const auto catalogue = io::readDrives(kGeared);
     REQUIRE(catalogue);

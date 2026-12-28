@@ -64,7 +64,8 @@ struct DriveShape {
     double corners = 0.0;                           // the circle its corners are turned to
     double plate = 0.0;                             // the flange's thickness
     double pilot = 0.0, pilotHeight = 0.0;          // the centring
-    double circle = 0.0;                            // of the four holes
+    double circle = 0.0;                            // of the holes
+    double holeCount = 0.0;                         // on it; 0: four. None stands on the axes
     double hole = 0.0;                              // through the flange, or
     double thread = 0.0, threadDepth = 0.0;         // tapped into the face
     double shaft = 0.0, shaftLength = 0.0;          // from the mounting face to its end
@@ -89,6 +90,7 @@ struct DriveShape {
     // is put so that the shaft runs along +Z from the mounting face: turned about X, Y and Z (degrees, one
     // after another), then shifted (mm).
     std::string model;
+    int holes() const { return holeCount >= 1.0 && holeCount <= 24.0 ? static_cast<int>(holeCount) : 4; }
     bool original() const { return !model.empty(); }  // else the program makes it by the dimensions
     std::array<double, 3> modelTurn{0.0, 0.0, 0.0}, modelShift{0.0, 0.0, 0.0};
     // A geared motor's: the housing of its gears behind the mounting face, with the motor of 'frame' behind
