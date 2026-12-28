@@ -88,7 +88,7 @@ void iecBody(Document& part, const DriveShape& s) {
         Sketch box;
         box.plane = SketchPlane::Top;  // x along X, y along -Z
         box.offset = low;
-        const double from = plate + std::min(shield, std::max(0.0, s.body - cover - plate - l)), half = std::min(w / 2.0, std::sqrt(std::max(0.0, core * core - low * low)) * 1.6);
+        const double from = s.boxFrom > 0.0 ? std::min(s.boxFrom, std::max(0.0, s.body - l)) : plate + std::min(shield, std::max(0.0, s.body - cover - plate - l)), half = std::min(w / 2.0, std::sqrt(std::max(0.0, core * core - low * low)) * 1.6);
         const Point2 p[4] = {{-half, from}, {half, from}, {half, from + l}, {-half, from + l}};
         for (int i = 0; i < 4; ++i) box.lines.push_back({p[i], p[(i + 1) % 4]});
         made(part, FeatureType::Extrude, std::move(box), {{"depth", s.boxHeight - low}}, "Terminal box");
@@ -230,7 +230,7 @@ std::optional<Document> drivePart(const DriveShape& s, const std::string& name) 
     if (s.collar > s.shaft && s.collarLength > 0.0) round(part, 0.0, s.collarLength, s.collar, "Collar");
     round(part, 0.0, s.shaftLength, s.shaft, "Shaft");
     // A key whose length is not said takes most of the shaft.
-    const double keyLength = s.keyLength > 0.0 ? s.keyLength : s.shaftLength * 0.8, keyEnd = s.keyLength > 0.0 ? s.keyEnd : s.shaftLength * 0.1;
+    const double keyLength = s.keyLength > 0.0 ? s.keyLength : s.shaftLength * 0.8, keyEnd = s.keyLength > 0.0 ? (s.keyEnd > 0.0 ? s.keyEnd : std::max(0.0, s.shaftLength - s.keyLength) / 2.0) : s.shaftLength * 0.1;
     if (s.keyWidth > 0.0 && keyLength > s.keyWidth && s.keyHeight > 0.0) {
         // A round ended key, up from the shaft.
         const double over = s.keyOver > 0.0 ? s.keyOver - s.shaft / 2.0 : s.shaft / 2.0 + s.keyHeight * 0.4;

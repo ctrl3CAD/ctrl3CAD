@@ -93,7 +93,7 @@ struct DriveShape {
     std::array<double, 3> modelTurn{0.0, 0.0, 0.0}, modelShift{0.0, 0.0, 0.0};
     // A geared motor's: the housing of its gears behind the mounting face, with the motor of 'frame' behind
     // that, its axis lower by 'motorDrop'; the terminal box then stands at the side ('boxHeight' from the
-    // axis to it), 'boxFrom' behind the housing.
+    // axis to it), 'boxFrom' behind the housing; of others behind the mounting face.
     double gearLength = 0.0, gearWidth = 0.0;
     double gearTop = 0.0, gearBottom = 0.0;         // from the axis; with feet it stands on the floor
     double motorDrop = 0.0, boxFrom = 0.0;
@@ -123,6 +123,7 @@ struct CatalogueMotor {
     double mass = 0.0, current = 0.0;                // kg, A at standstill
     double power = 0.0, ratedCurrent = 0.0;          // kW, A at the rated torque
     double ratio = 0.0;         // of its own gears
+    double brake = 0.0;         // N·m its own brake holds; 0: none
     DriveShape shape;
     // The same motor with other mountings, by what its name gets for each ("B3", "B5"); 'shape' is the first.
     std::vector<std::pair<std::string, DriveShape>> forms;

@@ -180,7 +180,12 @@ core::Document iecDrawing(const std::string& file, const core::DriveShape& s, co
         circle.text = kRound + number(s.circle, sheet), circle.place = {-wide_ - 6.0 * mm, -down - 7.0 * mm};
         all.push_back(std::move(circle));
         core::Annotation hole;
-        hole.view = face.id, hole.kind = K::Diameter, hole.centre = {at, -at}, hole.radius = s.hole / 2.0, hole.prefix = "4\xC3\x97 ", hole.place = {at + 6.0 * mm, -down - 7.0 * mm};
+        hole.view = face.id, hole.place = {at + 6.0 * mm, -down - 7.0 * mm};
+        if (s.hole > 0.0) hole.kind = K::Diameter, hole.centre = {at, -at}, hole.radius = s.hole / 2.0, hole.prefix = "4\xC3\x97 ";
+        else {  // tapped into the face (B14)
+            hole.kind = K::Note, hole.points = {{at, -at}};
+            hole.text = "4\xC3\x97 M" + number(s.thread, sheet) + (s.threadDepth > 0.0 ? " \xC3\x97 " + number(s.threadDepth, sheet) : std::string());
+        }
         all.push_back(std::move(hole));
     }
     std::string words;

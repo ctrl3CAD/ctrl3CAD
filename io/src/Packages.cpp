@@ -430,7 +430,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             m.speed = numberOf(each, "rated_speed"), m.fastest = numberOf(each, "max_speed");
             m.inertia = numberOf(each, "inertia"), m.mass = numberOf(each, "mass"), m.current = numberOf(each, "stall_current");
             m.geared = textOf(each, "type") == "geared", m.ratio = numberOf(each, "ratio");
-            m.power = numberOf(each, "power"), m.ratedCurrent = numberOf(each, "rated_current");
+            m.power = numberOf(each, "power"), m.ratedCurrent = numberOf(each, "rated_current"), m.brake = numberOf(each, "brake_torque");
             m.shape = shapeOf(each, shared);
             if (const auto forms = each.find("forms"); forms != each.end() && forms->is_array())
                 for (const json& one : *forms)
