@@ -59,10 +59,10 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Parts lists of your own shape with sub-assemblies, balloons by themselves, tables, revision tables.
 - Title Block Editor, templates, layers, drawing by hand, and DXF and DWG files laid on a sheet.
 - Bodies that are only a mesh, robots among them, are drawn in views with their outlines and hidden lines.
+- A view whose exact outlines cannot be worked out is made from the mesh instead of staying empty, and lines that came out far off the body are left out.
 - Dimensions that lost their edge after a change of the model are found and put back.
 - Drawings of large assemblies: projections side by side and kept on the disk, a sheet that zooms at once.
 - Greek letters are written properly in PDF; texts on the screen keep their width as in the PDF.
-- A view whose exact outlines cannot be worked out is made from the mesh instead of staying empty, and lines that came out far off the body are left out.
 
 ### Piping and plant
 - Pipes, fittings, flanges, gaskets, bolts, valves, supports and equipment to EN and ASME, with a flange generator.
