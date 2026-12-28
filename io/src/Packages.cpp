@@ -396,7 +396,11 @@ core::DriveShape shapeOf(const json& product, const json& shared) {
         {"foot_from_shaft", &core::DriveShape::footFrom}, {"foot_hole", &core::DriveShape::footHole}, {"foot_width", &core::DriveShape::footWidth}, {"foot_length", &core::DriveShape::footLength},
         {"foot_pad", &core::DriveShape::footPad}, {"foot_thickness", &core::DriveShape::footThickness}, {"box_height", &core::DriveShape::boxHeight}, {"box_width", &core::DriveShape::boxWidth}, {"box_length", &core::DriveShape::boxLength},
         {"foot_end", &core::DriveShape::footEnd}, {"gear_length", &core::DriveShape::gearLength}, {"gear_width", &core::DriveShape::gearWidth}, {"gear_top", &core::DriveShape::gearTop},
-        {"gear_bottom", &core::DriveShape::gearBottom}, {"motor_drop", &core::DriveShape::motorDrop}, {"box_from", &core::DriveShape::boxFrom}};
+        {"gear_bottom", &core::DriveShape::gearBottom}, {"motor_drop", &core::DriveShape::motorDrop}, {"box_from", &core::DriveShape::boxFrom},
+        {"motor_rise", &core::DriveShape::motorRise}, {"recess", &core::DriveShape::recess}, {"gear_from", &core::DriveShape::gearFrom}, {"gear_depth", &core::DriveShape::gearDepth},
+        {"gear_front", &core::DriveShape::gearFront}, {"gear_back", &core::DriveShape::gearBack}, {"motor_length", &core::DriveShape::motorLength}, {"motor_depth", &core::DriveShape::motorDepth},
+        {"foot_front", &core::DriveShape::footFront}, {"foot_middle", &core::DriveShape::footMiddle}, {"hole_angle", &core::DriveShape::holeAngle}, {"hole_step", &core::DriveShape::holeStep}, {"bore", &core::DriveShape::bore}, {"bore_length", &core::DriveShape::boreLength},
+        {"arm_hole", &core::DriveShape::armHole}, {"arm_height", &core::DriveShape::armHeight}, {"arm_from", &core::DriveShape::armFrom}, {"arm_width", &core::DriveShape::armWidth}};
     for (const auto& [name, member] : known) {
         const double value = numberOf(*size, name);
         if (value > 0.0 && value < 10000.0) out.*member = value;

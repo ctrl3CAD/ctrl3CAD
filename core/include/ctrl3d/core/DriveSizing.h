@@ -65,7 +65,8 @@ struct DriveShape {
     double plate = 0.0;                             // the flange's thickness
     double pilot = 0.0, pilotHeight = 0.0;          // the centring
     double circle = 0.0;                            // of the holes
-    double holeCount = 0.0;                         // on it; 0: four. None stands on the axes
+    double holeCount = 0.0;                         // on it; 0: four
+    double holeAngle = 0.0, holeStep = 0.0;         // where the first stands and how far the next one is, degrees; 0: spread evenly, none on the axes
     double hole = 0.0;                              // through the flange, or
     double thread = 0.0, threadDepth = 0.0;         // tapped into the face
     double shaft = 0.0, shaftLength = 0.0;          // from the mounting face to its end
@@ -91,6 +92,10 @@ struct DriveShape {
     // after another), then shifted (mm).
     std::string model;
     int holes() const { return holeCount >= 1.0 && holeCount <= 24.0 ? static_cast<int>(holeCount) : 4; }
+    double holeAt(int i) const {  // rad
+        const double turn = 6.28318530717958647693, step = holeStep > 0.0 ? holeStep / 360.0 * turn : turn / holes();
+        return (holeAngle > 0.0 ? holeAngle / 360.0 * turn : step / 2.0) + i * step;
+    }
     bool original() const { return !model.empty(); }  // else the program makes it by the dimensions
     std::array<double, 3> modelTurn{0.0, 0.0, 0.0}, modelShift{0.0, 0.0, 0.0};
     // A geared motor's: the housing of its gears behind the mounting face, with the motor of 'frame' behind
@@ -99,10 +104,31 @@ struct DriveShape {
     double gearLength = 0.0, gearWidth = 0.0;
     double gearTop = 0.0, gearBottom = 0.0;         // from the axis; with feet it stands on the floor
     double motorDrop = 0.0, boxFrom = 0.0;
-    bool geared() const { return iec() && gearLength > 0.0 && gearWidth > 0.0 && gearTop > 0.0 && gearLength < body; }
-    bool feet() const { return height > 0.0 && footAcross > 0.0 && footAlong > 0.0 && footFrom > 0.0 && footHole > 0.0; }
+    // A geared motor whose output does not lie before its motor. The motor stands higher by 'motorRise'
+    // (parallel shafts), or square to the output, along +X ('gearFront' is set: the housing from the output's
+    // axis away from the motor, 'gearBack' as far as to the motor, 'motorLength', and its axis 'motorDepth'
+    // behind the mounting face). The housing begins 'gearFrom' behind the mounting face and is 'gearDepth'
+    // deep; what lies between is its bearing, or the neck of the flange with the shaft's shoulder 'recess' in it. 'gearLength' is then from the output's axis to the motor, if a further
+    // housing stands between.
+    double motorRise = 0.0, recess = 0.0, gearFrom = 0.0, gearDepth = 0.0;
+    double gearFront = 0.0, gearBack = 0.0, motorLength = 0.0, motorDepth = 0.0;
+    double footMiddle = 0.0;                        // a third pair of holes between them: from the first
+    double footFront = 0.0;                         // the feet's holes away from the motor: from the output's axis; 0: in its middle
+    // A hollow shaft: 'shaft' is then its outside, 'bore' goes through all its length with a keyway of
+    // 'keyWidth', 'keyOver' over it; its end lies 'recess' behind the mounting face, or 'collarLength' before it.
+    double bore = 0.0, boreLength = 0.0;
+    double armHole = 0.0, armHeight = 0.0, armFrom = 0.0, armWidth = 0.0;  // the eye against turning: over the axis, behind the mounting face, the eye's width
+    bool hollow() const { return bore > 0.0 && boreLength > 0.0 && shaft > bore; }
+    bool angled() const { return gearFront > 0.0 && gearBack > 0.0 && motorLength > 0.0 && motorDepth > 0.0; }
+    bool unit() const { return iec() && gearDepth > 0.0 && gearWidth > 0.0 && gearTop > 0.0 && (feet() ? height : gearBottom) > 0.0 && (angled() || (motorRise > 0.0 && gearLength > gearFrom && gearLength < body)); }
+    double shoulder() const { return hollow() ? collarLength : shaftLength; }  // how far the shaft reaches before the mounting face
+    double motorStart() const { return angled() && gearLength > gearBack ? gearLength : angled() ? gearBack : gearLength; }
+    bool footPlate() const { return gearDepth > 0.0 && footWidth > gearDepth && footLength > 0.0; }  // feet wider than the housing
+    double footStart() const { return footPlate() ? gearFrom + (gearDepth - footAlong) / 2.0 : footFrom; }  // of their holes; they can stand before the mounting face
+    bool geared() const { return !unit() && iec() && gearLength > 0.0 && gearWidth > 0.0 && gearTop > 0.0 && gearLength < body; }
+    bool feet() const { return height > 0.0 && footAcross > 0.0 && footAlong > 0.0 && (footFrom > 0.0 || footPlate()) && footHole > 0.0; }
     bool iec() const { return square <= 0.0 && frame > 0.0; }
-    bool known() const { return shaft > 0.0 && shaftLength > 0.0 && body > 0.0 && ((pilot > 0.0 && across() > 0.0) || (iec() && feet())); }
+    bool known() const { return unit() ? hollow() || (shaft > 0.0 && shaftLength > 0.0) : shaft > 0.0 && shaftLength > 0.0 && body > 0.0 && ((pilot > 0.0 && across() > 0.0) || (iec() && feet())); }
     double across() const {
         double out = square > round ? square : round;
         for (const double each : {disc, iec() ? frame : 0.0, footWidth, gearWidth}) out = each > out ? each : out;
