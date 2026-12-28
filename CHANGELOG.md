@@ -99,6 +99,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Library to Download: robots, motors, gearboxes and aluminium profiles with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
 - Every product of the library has a 3D model to turn and a drawing with its main dimensions; motors and gearboxes go into an assembly as parts (MCP `library_product`).
 - A package can carry the maker's own model of a motor or a gearbox: it is shown, drawn with its dimensions and placed instead of the simplified one, with its STEP file beside the part.
+- Parker SMH and NX servo motors with Parker's own 3D models. Dimensions of a drawing hold on to the broken edges of such a model and still say what the maker's dimension sheet does.
 - IEC motors in the library, with feet (B3) or a flange (B5): one motor in the list for each mounting.
 - Drive Sizing chooses from the downloaded motors and gearboxes.
 - 65 aluminium profiles with T-slots by item, Bosch Rexroth, MiniTec and OpenBuilds: a piece of any length with its drawing and section values, and bars of a Structural Member.

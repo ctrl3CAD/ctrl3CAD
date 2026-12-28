@@ -186,6 +186,41 @@ TEST_CASE("A maker's own model of a drive is unpacked, turned and drawn", "[prod
     CHECK(picture.warnings.empty());
 }
 
+TEST_CASE("Dimensions hold on to a maker's model whose edges are broken", "[product][drawing]") {
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) return;
+    const Folder folder("ctrl3d_product_broken");
+    core::DriveShape shape = io::readDrives(kDrives)->motors.at(0).shape;
+    std::string error;
+    const std::string step = (folder.path / "maker.step").string(), file = (folder.path / "shown.ctrl3d").string();
+    // The back of the model lies 0.1 mm nearer than the dimension sheet says, and its edges are broken.
+    core::DriveShape real = shape;
+    real.body -= 0.1;
+    core::Document part = *core::drivePart(real, "maker");
+    core::Feature broken;
+    broken.type = core::FeatureType::Chamfer, broken.params["distance"] = 1.0;
+    const auto whole = kernel->tessellate(geom::buildModel(*kernel, part).shape);
+    for (std::size_t i = 0; i < whole.edges.size(); ++i) {
+        const auto& line = whole.edges[i];
+        bool back = line.size() >= 6;
+        for (std::size_t k = 2; k < line.size(); k += 3) back = back && std::abs(line[k] + real.body) < 1e-3;
+        if (back) broken.edges.push_back(static_cast<int>(i) + 1);
+    }
+    REQUIRE_FALSE(broken.edges.empty());
+    part.addFeature(std::move(broken));
+    const auto built = geom::buildModel(*kernel, part);
+    REQUIRE(built.errors.empty());
+    REQUIRE(kernel->exportStep(built.shape, step));
+    shape.model = step;
+    REQUIRE(io::save(*io::driveDocument(shape, "motor", file, &error), file, error));
+    geom::DrawingBuilder builder(*kernel, load);
+    const core::Document sheet = geom::driveDrawing(builder, file, shape, {});
+    CHECK(builder.draw(sheet.drawing(), 0).lost.empty());
+    // It still says what the dimension sheet does.
+    const auto& all = sheet.drawing().sheets.at(0).annotations;
+    CHECK(std::any_of(all.begin(), all.end(), [](const core::Annotation& each) { return each.kind == core::AnnotationKind::Horizontal && each.text == "174"; }));
+}
+
 TEST_CASE("Packed models are unpacked only when they are whole", "[product]") {
     // gzip of "ISO-10303-21;" as Python's gzip writes it.
     const unsigned char packed[] = {31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 243, 12, 246, 215, 53, 52, 48, 54, 48, 214, 53, 50, 180, 6, 0, 39, 101, 140, 68, 13, 0, 0, 0};

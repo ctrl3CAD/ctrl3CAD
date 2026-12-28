@@ -38,6 +38,47 @@ void put(core::Drawing& drawing, std::vector<core::Annotation> all) {
 
 std::string number(double value, const core::Sheet& sheet) { return core::formatValue(value, -1, sheet.numbers()); }
 
+// A maker's own model has its edges broken, so an outline does not come to where a dimension sheet
+// measures: the end of a dimension that hangs in the air goes along its extension line to the nearest point
+// of the outline. The value stays the maker's.
+void holdOn(DrawingBuilder& builder, core::Drawing& drawing) {
+    constexpr double kNear = 0.16;  // mm between the model and the dimension sheet
+    core::Sheet& sheet = drawing.sheets[0];
+    for (const LostAnnotation& lost : builder.lostAnnotations(drawing, 0)) {
+        const auto it = std::find_if(sheet.annotations.begin(), sheet.annotations.end(), [&](const core::Annotation& each) { return each.id == lost.id; });
+        if (it != sheet.annotations.end() && it->kind == K::Diameter && !lost.reattached) {
+            // Seen from the mesh a hole is no circle: a leader says it.
+            it->text = it->prefix + (it->text.empty() ? kRound + number(2.0 * it->radius, sheet) : it->text);
+            it->points = {{it->centre.x + it->radius * std::sqrt(0.5), it->centre.y + it->radius * std::sqrt(0.5)}};
+            it->kind = K::Note, it->prefix.clear();
+            continue;
+        }
+        if (it == sheet.annotations.end() || (it->kind != K::Horizontal && it->kind != K::Vertical) || it->points.size() != 2) continue;
+        const core::DrawingView* view = drawing.findView(it->view);
+        const ProjectedView* seen = view != nullptr ? builder.viewProjection(drawing, *view) : nullptr;
+        if (seen == nullptr) continue;
+        const bool across = it->kind == K::Horizontal;
+        const auto measuredValue = [&] { return std::abs(across ? it->points[1].x - it->points[0].x : it->points[1].y - it->points[0].y); };
+        const double said = measuredValue();
+        for (const int index : lost.points) {
+            if (index < 0 || index > 1) continue;
+            core::Point2& p = it->points[static_cast<std::size_t>(index)];
+            core::Point2 best = p;
+            double least = 1e300;
+            for (const ProjectedEdge& edge : seen->edges) {
+                if (edge.kind != ProjectedEdge::Kind::Visible || edge.points.size() < 2) continue;
+                for (const auto& q : edge.points) {
+                    const double off = std::abs(across ? q[0] - p.x : q[1] - p.y), far = std::abs(across ? q[1] - p.y : q[0] - p.x) + 20.0 * off;
+                    if (off < kNear && far < least) least = far, best = {q[0], q[1]};
+                }
+            }
+            if (least < 1e300) p = best;
+        }
+        if (it->text.empty() && std::abs(measuredValue() - said) > 0.004) it->text = it->prefix + number(said, sheet);
+    }
+}
+
+
 }  // namespace
 
 namespace {
@@ -231,6 +272,7 @@ core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, co
         all.push_back(std::move(note));
     }
     put(drawing, std::move(all));
+    if (!s.model.empty()) holdOn(builder, drawing);
     core::Document out(core::DocumentType::Drawing, "Product");
     out.setDrawing(std::move(drawing));
     return out;
