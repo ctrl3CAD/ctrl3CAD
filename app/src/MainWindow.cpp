@@ -2853,7 +2853,7 @@ void MainWindow::showDriveSizing() {
             const ctrl3d::core::DriveChoice& choice = choices[static_cast<std::size_t>(row)];
             const QStringList cells = {
                 QString::fromStdString(choice.maker.empty() ? choice.motor : choice.maker + " " + choice.motor),
-                choice.gearbox.empty() ? tr("none (direct)") : QString::fromStdString(choice.gearbox),
+                choice.geared ? tr("its own, %1 : 1").arg(QLocale().toString(choice.ratio, 'g', 4)) : choice.gearbox.empty() ? tr("none (direct)") : QString::fromStdString(choice.gearbox),
                 QStringLiteral("%1 N·m").arg(choice.motorTorque, 0, 'g', 3),
                 QStringLiteral("%1 %").arg(choice.used * 100.0, 0, 'f', 0),
                 tr("%1 rpm").arg(choice.motorSpeed, 0, 'f', 0),

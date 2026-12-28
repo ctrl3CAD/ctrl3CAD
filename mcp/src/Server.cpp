@@ -7846,7 +7846,7 @@ struct Server::Impl {
             });
         add("library_product",
             "A product of the library as a model and a drawing with its main dimensions: 'name' is a motor's or a gearbox's name as drives.json has it ('1FK7042-2AF71', 'PLE080 i=5'; a motor with several mountings ends with one: '90 LP/4 B3') or a "
-            "robot's id, or an aluminium profile of profile_list ('length' mm of it, 200). 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive: its maker's own model where the package has one ('maker_model', its *.step laid beside), else made of features by the dimension sheet; an assembly (*.ctrl3dasm) for a robot. "
+            "robot's id, or an aluminium profile of profile_list ('length' mm of it, 200). 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive: its maker's own model where the package has one ('model_kind': original, its *.step laid beside), else made of features by the dimension sheet (generated; the part says which in its property '3D model'); an assembly (*.ctrl3dasm) for a robot. "
             "'drawing' saves its sheet: *.ctrl3ddrw (with 'model'), *.pdf, *.svg or *.dxf. Returns its dimensions in mm.",
             objectSchema({{"name", {{"type", "string"}}}, {"length", {{"type", "number"}}}, {"packages", {{"type", "string"}}}, {"library", {{"type", "string"}, {"description", "Folder of the robots, as in place_robot"}}}, {"model", {{"type", "string"}}},
                           {"drawing", {{"type", "string"}}}}, {"name"}),
@@ -7875,7 +7875,7 @@ struct Server::Impl {
                     out["maker"] = maker, out["profile"] = slottedJson(*slotted), out["length"] = length;
                 } else if (shape != nullptr) {
                     // Below, when it is known where it goes: a maker's own model is laid beside it.
-                    out["maker"] = maker, out["maker_model"] = !shape->model.empty();
+                    out["maker"] = maker, out["maker_model"] = shape->original();
                     out["size"] = {{"across", shape->across()}, {"body_length", shape->body}, {"shaft", shape->shaft}, {"shaft_length", shape->shaftLength}, {"pilot", shape->pilot}, {"bolt_circle", shape->circle},
                                    {shape->hole > 0.0 ? "hole" : "thread", shape->hole > 0.0 ? shape->hole : shape->thread}};
                 } else {
@@ -7898,6 +7898,7 @@ struct Server::Impl {
                     }
                 } away{keep ? std::string() : file}, awayModel{shape != nullptr && !keep ? std::filesystem::path(file).replace_extension(".step").string() : std::string()};
                 if (shape != nullptr && !(model = io::driveDocument(*shape, maker + " " + name, file, &error))) throw ToolError("No model of " + name + ": " + error);
+                if (shape != nullptr) out["model_kind"] = model->properties().at("3D model");  // a maker's that cannot be read is made by the dimensions
                 if (keep || args.contains("drawing")) {
                     if (!io::save(*model, file, error)) throw ToolError("The model could not be saved: " + error);
                     if (keep) out["model"] = file;
@@ -7929,7 +7930,7 @@ struct Server::Impl {
         add("drive_sizing",
             "What a load asks of its shaft, and the motors, alone or with a gearbox, that can give it, the smallest first. 'load' {kind: rotary {torque N·m, inertia kg·m2, speed rpm}, screw {mass kg, "
             "velocity mm/s, lead mm} or belt {mass, velocity, diameter mm}, force N, friction 0.1, vertical, ramp s 0.2}; 'safety' 1.5. 'catalogue' true takes the makers' motors and gearboxes installed "
-            "by 'library' in 'packages': the rated torque carries the load, the peak torque speeds it up; else typical sizes. A first estimate, not the maker's sizing.",
+            "by 'library' in 'packages': the rated torque carries the load, the peak torque speeds it up (of a 'geared' motor at its output); else typical sizes. A first estimate, not the maker's sizing.",
             objectSchema({{"load", {{"type", "object"}}}, {"safety", {{"type", "number"}}}, {"catalogue", {{"type", "boolean"}}}, {"packages", {{"type", "string"}}}}, {"load"}), [](const json& args) {
                 const json& l = args["load"];
                 if (!l.is_object()) throw ParamError("'load' is an object");
@@ -7953,7 +7954,7 @@ struct Server::Impl {
                 }
                 json choices = json::array();
                 for (const core::DriveChoice& c : found)
-                    choices.push_back({{"motor", c.motor}, {"maker", c.maker}, {"gearbox", c.gearbox}, {"ratio", c.ratio}, {"motor_torque", c.motorTorque}, {"available", c.available}, {"motor_speed", c.motorSpeed}, {"inertia_ratio", c.inertiaRatio}, {"used", c.used}});
+                    choices.push_back({{"motor", c.motor}, {"maker", c.maker}, {"gearbox", c.gearbox}, {"ratio", c.ratio}, {"motor_torque", c.motorTorque}, {"available", c.available}, {"motor_speed", c.motorSpeed}, {"inertia_ratio", c.inertiaRatio}, {"used", c.used}, {"geared", c.geared}});
                 return json{{"need", {{"steady_torque", need.steadyTorque}, {"peak_torque", need.peakTorque}, {"speed", need.speed}, {"inertia", need.inertia}}}, {"choices", choices}, {"count", choices.size()}};
             });
         add("place_robot",

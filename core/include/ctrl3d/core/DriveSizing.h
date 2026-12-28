@@ -54,6 +54,7 @@ struct DriveChoice {
     double inertiaRatio = 0.0;  // load inertia at the motor : rotor inertia
     double used = 0.0;          // motorTorque : available, 0..1
     std::string maker;          // of a motor out of a catalogue
+    bool geared = false;           // the gears are the motor's own: 'ratio' is theirs, the rest is at its output
 };
 
 // What a motor or a gearbox looks like, as its maker's dimension sheet gives it: mm, 0 for what it does
@@ -81,19 +82,28 @@ struct DriveShape {
     double height = 0.0;                            // from the axis to the floor
     double footAcross = 0.0, footAlong = 0.0, footFrom = 0.0;  // the feet's holes: across, along, from the shaft's shoulder
     double footHole = 0.0;
+    double footEnd = 0.0;                           // from the foot's front edge to its first holes; 0: the same at both ends
     double footWidth = 0.0, footLength = 0.0, footPad = 0.0, footThickness = 0.0;
     double boxHeight = 0.0, boxWidth = 0.0, boxLength = 0.0;   // from the axis to its top; its sides
     // The maker's own model of it, in the package: a STEP file (*.step, or packed by gzip *.stpz) and how it
     // is put so that the shaft runs along +Z from the mounting face: turned about X, Y and Z (degrees, one
     // after another), then shifted (mm).
     std::string model;
+    bool original() const { return !model.empty(); }  // else the program makes it by the dimensions
     std::array<double, 3> modelTurn{0.0, 0.0, 0.0}, modelShift{0.0, 0.0, 0.0};
+    // A geared motor's: the housing of its gears behind the mounting face, with the motor of 'frame' behind
+    // that, its axis lower by 'motorDrop'; the terminal box then stands at the side ('boxHeight' from the
+    // axis to it), 'boxFrom' behind the housing.
+    double gearLength = 0.0, gearWidth = 0.0;
+    double gearTop = 0.0, gearBottom = 0.0;         // from the axis; with feet it stands on the floor
+    double motorDrop = 0.0, boxFrom = 0.0;
+    bool geared() const { return iec() && gearLength > 0.0 && gearWidth > 0.0 && gearTop > 0.0 && gearLength < body; }
     bool feet() const { return height > 0.0 && footAcross > 0.0 && footAlong > 0.0 && footFrom > 0.0 && footHole > 0.0; }
     bool iec() const { return square <= 0.0 && frame > 0.0; }
     bool known() const { return shaft > 0.0 && shaftLength > 0.0 && body > 0.0 && ((pilot > 0.0 && across() > 0.0) || (iec() && feet())); }
     double across() const {
         double out = square > round ? square : round;
-        for (const double each : {disc, iec() ? frame : 0.0, footWidth}) out = each > out ? each : out;
+        for (const double each : {disc, iec() ? frame : 0.0, footWidth, gearWidth}) out = each > out ? each : out;
         return out;
     }
     // How wide it is drawn at its back: a gearbox's motor side, which depends on the motor, a little less;
@@ -106,11 +116,13 @@ struct DriveShape {
 struct CatalogueMotor {
     std::string name, maker, source;
     bool stepper = false;       // then 'rated' is its holding torque
+    bool geared = false;        // with its own gears: its values are those of the output shaft
     double rated = 0.0, stall = 0.0, peak = 0.0;     // N·m; 0: not said
     double speed = 0.0, fastest = 0.0;               // rpm, rated and the most
     double inertia = 0.0;       // kg·m2
     double mass = 0.0, current = 0.0;                // kg, A at standstill
     double power = 0.0, ratedCurrent = 0.0;          // kW, A at the rated torque
+    double ratio = 0.0;         // of its own gears
     DriveShape shape;
     // The same motor with other mountings, by what its name gets for each ("B3", "B5"); 'shape' is the first.
     std::vector<std::pair<std::string, DriveShape>> forms;

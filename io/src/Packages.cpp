@@ -371,10 +371,20 @@ bool removePackage(const std::string& folder, const Package& package, std::strin
 
 namespace {
 // "size" of a motor or a gearbox: mm, by its maker's dimension sheet.
-core::DriveShape shapeOf(const json& product, const char* key = "size") {
+core::DriveShape shapeOf(const json& product, const json& shared) {
     core::DriveShape out;
-    const auto size = product.find(key);
-    if (size == product.end() || !size->is_object()) return out;
+    auto size = product.find("size");
+    if (size == product.end()) return out;
+    const json* holder = &product;  // of the maker's model: the product, or the size it shares
+    // Many products of one size share it: by its name in "sizes".
+    if (size->is_string()) {
+        if (!shared.is_object()) return out;
+        const auto found = shared.find(size->get<std::string>());
+        if (found == shared.end()) return out;
+        size = found;
+        if (!product.contains("model") && found->is_object()) holder = &*found;
+    }
+    if (!size->is_object()) return out;
     const std::pair<const char*, double core::DriveShape::*> known[] = {
         {"flange_square", &core::DriveShape::square}, {"flange_corners", &core::DriveShape::corners}, {"flange_thickness", &core::DriveShape::plate},
         {"pilot", &core::DriveShape::pilot}, {"pilot_height", &core::DriveShape::pilotHeight}, {"bolt_circle", &core::DriveShape::circle}, {"hole", &core::DriveShape::hole},
@@ -384,12 +394,14 @@ core::DriveShape shapeOf(const json& product, const char* key = "size") {
         {"housing", &core::DriveShape::round}, {"housing_length", &core::DriveShape::housingLength}, {"body_length", &core::DriveShape::body},
         {"frame", &core::DriveShape::frame}, {"flange_round", &core::DriveShape::disc}, {"shaft_height", &core::DriveShape::height}, {"foot_across", &core::DriveShape::footAcross}, {"foot_along", &core::DriveShape::footAlong},
         {"foot_from_shaft", &core::DriveShape::footFrom}, {"foot_hole", &core::DriveShape::footHole}, {"foot_width", &core::DriveShape::footWidth}, {"foot_length", &core::DriveShape::footLength},
-        {"foot_pad", &core::DriveShape::footPad}, {"foot_thickness", &core::DriveShape::footThickness}, {"box_height", &core::DriveShape::boxHeight}, {"box_width", &core::DriveShape::boxWidth}, {"box_length", &core::DriveShape::boxLength}};
+        {"foot_pad", &core::DriveShape::footPad}, {"foot_thickness", &core::DriveShape::footThickness}, {"box_height", &core::DriveShape::boxHeight}, {"box_width", &core::DriveShape::boxWidth}, {"box_length", &core::DriveShape::boxLength},
+        {"foot_end", &core::DriveShape::footEnd}, {"gear_length", &core::DriveShape::gearLength}, {"gear_width", &core::DriveShape::gearWidth}, {"gear_top", &core::DriveShape::gearTop},
+        {"gear_bottom", &core::DriveShape::gearBottom}, {"motor_drop", &core::DriveShape::motorDrop}, {"box_from", &core::DriveShape::boxFrom}};
     for (const auto& [name, member] : known) {
         const double value = numberOf(*size, name);
         if (value > 0.0 && value < 10000.0) out.*member = value;
     }
-    if (const auto model = product.find("model"); model != product.end() && model->is_object() && plainPath(textOf(*model, "file"))) {
+    if (const auto model = holder->find("model"); model != holder->end() && model->is_object() && plainPath(textOf(*model, "file"))) {
         out.model = textOf(*model, "file");
         for (const auto& [name, to, most] : {std::tuple{"turn", &out.modelTurn, 360.0}, std::tuple{"shift", &out.modelShift, 10000.0}})
             if (const auto three = model->find(name); three != model->end() && three->is_array() && three->size() == 3)
@@ -408,6 +420,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
     }
     core::DriveCatalogue out;
     const std::string maker = textOf(j, "maker"), source = textOf(j, "source");
+    const json shared = j.value("sizes", json::object());
     if (const auto all = j.find("motors"); all != j.end() && all->is_array())
         for (const json& each : *all) {
             if (!each.is_object()) continue;
@@ -416,11 +429,12 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             m.rated = numberOf(each, m.stepper ? "holding_torque" : "rated_torque"), m.stall = numberOf(each, "stall_torque"), m.peak = numberOf(each, "peak_torque");
             m.speed = numberOf(each, "rated_speed"), m.fastest = numberOf(each, "max_speed");
             m.inertia = numberOf(each, "inertia"), m.mass = numberOf(each, "mass"), m.current = numberOf(each, "stall_current");
+            m.geared = textOf(each, "type") == "geared", m.ratio = numberOf(each, "ratio");
             m.power = numberOf(each, "power"), m.ratedCurrent = numberOf(each, "rated_current");
-            m.shape = shapeOf(each);
+            m.shape = shapeOf(each, shared);
             if (const auto forms = each.find("forms"); forms != each.end() && forms->is_array())
                 for (const json& one : *forms)
-                    if (one.is_object() && !textOf(one, "name").empty()) m.forms.push_back({textOf(one, "name"), shapeOf(one)});
+                    if (one.is_object() && !textOf(one, "name").empty()) m.forms.push_back({textOf(one, "name"), shapeOf(one, shared)});
             if (!m.forms.empty()) m.shape = m.forms.front().second;
             if (!m.name.empty() && m.rated > 0.0) out.motors.push_back(std::move(m));
         }
@@ -431,7 +445,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             g.name = textOf(each, "name"), g.maker = maker, g.source = source;
             g.ratio = numberOf(each, "ratio"), g.torque = numberOf(each, "torque"), g.peak = numberOf(each, "peak_torque"), g.efficiency = numberOf(each, "efficiency", 0.95);
             g.inertia = numberOf(each, "inertia"), g.speed = numberOf(each, "input_speed"), g.fastest = numberOf(each, "max_input_speed"), g.mass = numberOf(each, "mass");
-            g.shape = shapeOf(each);
+            g.shape = shapeOf(each, shared);
             if (!g.name.empty() && g.ratio > 0.0 && g.torque > 0.0 && g.efficiency > 0.0 && g.efficiency <= 1.0) out.gearboxes.push_back(std::move(g));
         }
     return out;
@@ -483,6 +497,7 @@ std::optional<std::string> unpackGzip(const std::string& bytes) {
 std::optional<core::Document> driveDocument(const core::DriveShape& shape, const std::string& name, const std::string& file, std::string* error) {
     const auto made = [&](const std::string& why) {
         auto part = core::drivePart(shape, name);
+        if (part) part->setProperties({{"3D model", "generated"}}), part->markSaved();
         if (!part && error != nullptr) *error = why;
         return part;
     };
@@ -506,6 +521,7 @@ std::optional<core::Document> driveDocument(const core::DriveShape& shape, const
         if (shape.modelShift[i] != 0.0) body.params[core::kParamPlace[3 + i]] = shape.modelShift[i];
     }
     part.addFeature(std::move(body));
+    part.setProperties({{"3D model", "original"}});
     part.markSaved();
     return part;
 }

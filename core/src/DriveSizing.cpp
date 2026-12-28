@@ -158,6 +158,7 @@ std::vector<DriveChoice> driveChoices(const DriveNeed& need, const DriveCatalogu
         const double most = motor.stepper || motor.peak <= 0.0 ? always : motor.peak;
         const double fastest = motor.stepper ? std::min(motor.speed > 0.0 ? motor.speed : 600.0, 600.0) : motor.speed;
         for (const CatalogueGearbox* box : boxes) {
+            if (box != nullptr && motor.geared) break;  // it has its own
             const double ratio = box != nullptr ? box->ratio : 1.0, efficiency = box != nullptr ? box->efficiency : 1.0;
             const double speed = need.speed * ratio;
             if (speed > fastest * 1.0001 || always <= 0.0) continue;
@@ -171,6 +172,7 @@ std::vector<DriveChoice> driveChoices(const DriveNeed& need, const DriveCatalogu
             DriveChoice one;
             one.motor = motor.name, one.maker = motor.maker, one.ratio = ratio, one.motorSpeed = speed;
             if (box != nullptr) one.gearbox = box->maker.empty() || box->maker == motor.maker ? box->name : box->maker + " " + box->name;
+            if (motor.geared) one.geared = true, one.ratio = motor.ratio > 0.0 ? motor.ratio : 1.0;
             // By what it is loaded to the most.
             const bool lasting = steady / always > peak / most;
             one.motorTorque = lasting ? steady : peak, one.available = lasting ? always : most;
@@ -179,6 +181,20 @@ std::vector<DriveChoice> driveChoices(const DriveNeed& need, const DriveCatalogu
             choices.push_back(std::move(one));
         }
     }
+    // Of geared motors that differ in their ratio alone, the two that turn the least too fast.
+    std::map<std::string, double> turns;
+    for (const CatalogueMotor& motor : catalogue.motors)
+        if (motor.geared) turns[motor.name] = motor.speed;
+    std::map<std::string, std::vector<std::pair<double, std::string>>> alike;
+    const auto built = [](const DriveChoice& c) { return c.maker + " " + c.motor.substr(0, c.motor.rfind(" i=")); };
+    for (const DriveChoice& c : choices)
+        if (c.geared) alike[built(c)].emplace_back(turns[c.motor], c.motor);
+    for (auto& [name, all] : alike) std::sort(all.begin(), all.end());
+    std::erase_if(choices, [&](const DriveChoice& c) {
+        if (!c.geared) return false;
+        const auto& all = alike[built(c)];
+        return std::none_of(all.begin(), all.begin() + std::min<std::ptrdiff_t>(2, std::ssize(all)), [&](const auto& each) { return each.second == c.motor; });
+    });
     // By the motor's own size, not by which of its torques decides.
     std::map<std::string, double> size;
     for (const CatalogueMotor& motor : catalogue.motors) size[motor.name] = motor.rated * std::max(motor.speed, 1.0);

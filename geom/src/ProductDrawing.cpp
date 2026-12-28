@@ -93,22 +93,26 @@ core::Document iecDrawing(const std::string& file, const core::DriveShape& s, co
     const auto paper = sheet.size();
     const double margin = core::styleOf(sheet.standard).margin, low = margin + 38.0;
     const bool feet = s.feet();
-    const double r = s.frame / 2.0, wide_ = s.across() / 2.0, up = std::max({s.boxHeight, r, s.disc / 2.0}), down = feet ? s.height : std::max(r, s.disc / 2.0), end = s.shaftLength;
-    const double long_ = s.body + end, tall = up + down;
-    const auto scale = core::fittingScale(long_ + 2.0 * wide_, tall, paper[0] - 2.0 * margin - 100.0, paper[1] - margin - low - 48.0);
+    const bool geared = s.geared();
+    const double low_ = geared ? s.motorDrop : 0.0, gearDown = geared ? (s.gearBottom > 0.0 ? s.gearBottom : s.gearTop) : 0.0;  // the motor's axis stands lower than the shaft's
+    const double r = s.frame / 2.0, wide_ = s.across() / 2.0, right = geared ? std::max(wide_, s.boxHeight) : wide_, end = s.shaftLength;
+    const double up = std::max({geared ? s.gearTop : s.boxHeight, r - low_, s.disc / 2.0}), down = feet ? s.height : std::max({r + low_, s.disc / 2.0, gearDown});
+    const double long_ = s.body + end, tall = up + down, both = wide_ + right;
+    const auto scale = core::fittingScale(long_ + both, tall, paper[0] - 2.0 * margin - 100.0, paper[1] - margin - low - 48.0);
     sheet.scaleNumerator = scale[0], sheet.scaleDenominator = scale[1];
     const double k = sheet.scale(), mm = 1.0 / k;
     const bool third = sheet.projection == core::Projection::ThirdAngle;
     core::DrawingView side = seenFrom(drawing, file, "left"), face = seenFrom(drawing, file, "front");
-    const double gap = 52.0, left = (paper[0] - (long_ + 2.0 * wide_) * k - gap) / 2.0 + 2.0, middle = low + (paper[1] - margin - low) / 2.0 + 2.0;
-    side.position = {third ? left + long_ * k / 2.0 : left + 2.0 * wide_ * k + gap + long_ * k / 2.0, middle};
-    face.position = {third ? left + long_ * k + gap + wide_ * k : left + wide_ * k, middle};
+    const double gap = geared ? 38.0 : 52.0, left = (paper[0] - (long_ + both) * k - gap) / 2.0 + 2.0, middle = low + (paper[1] - margin - low) / 2.0 + 2.0;
+    side.position = {third ? left + long_ * k / 2.0 : left + both * k + gap + long_ * k / 2.0, middle};
+    face.position = {third ? left + long_ * k + gap + both * k / 2.0 : left + both * k / 2.0, middle};
     side.tangentLines = face.tangentLines = false;
     sheet.views = {side, face};
     std::vector<core::Annotation> all;
     const auto along = [&](core::Point2 a, core::Point2 b, double y) { all.push_back(measured(side.id, K::Horizontal, a, b, {(a.x + b.x) / 2.0, y})); };
     // From the side: all of it and the shaft; the feet's holes from the shaft's shoulder.
     const double floor_ = -down, half = s.shaft / 2.0;
+    const bool narrow = geared && feet && s.footFrom * k < 9.0;
     if (feet) {
         const double thick = s.footThickness > 0.0 ? s.footThickness : s.height * 0.11, y = -s.height + thick;
         for (const double z : {-s.footFrom, -s.footFrom - s.footAlong}) {
@@ -117,12 +121,15 @@ core::Document iecDrawing(const std::string& file, const core::DriveShape& s, co
             all.push_back(std::move(axis));
         }
         along({-s.footFrom - s.footAlong, -s.height}, {-s.footFrom, -s.height}, floor_ - 9.0 * mm);
-        along({-s.footFrom, -s.height}, {0.0, -half}, floor_ - 9.0 * mm);
+        if (narrow) all.push_back(measured(side.id, K::Horizontal, {-s.footFrom, -s.height}, {0.0, -half}, {6.0 * mm, floor_ - 9.0 * mm}));
+        else along({-s.footFrom, -s.height}, {0.0, -half}, floor_ - 9.0 * mm);
     }
-    along({0.0, -half}, {end, -half}, floor_ - 9.0 * mm);
-    along({-s.body, -std::min(r, down)}, {end, -half}, floor_ - 17.0 * mm);
+    // Where the feet begin close to the shoulder, the shaft's length stands above.
+    if (narrow) along({0.0, half}, {end, half}, up + 7.0 * mm);
+    else along({0.0, -half}, {end, -half}, floor_ - 9.0 * mm);
+    along({-s.body, -std::min(r + low_, down)}, {end, -half}, floor_ - 17.0 * mm);
     // Its width; one that is flat below has it whole only from the shaft.
-    if (r <= down) all.push_back(measured(side.id, K::Vertical, {-s.body, -r}, {-s.body, r}, {-s.body - 9.0 * mm, 0.0}, kRound));
+    if (r + low_ <= down) all.push_back(measured(side.id, K::Vertical, {-s.body, -r - low_}, {-s.body, r - low_}, {-s.body - (low_ > 0.0 ? 18.0 : 9.0) * mm, -low_}, kRound));
     else all.push_back(measured(face.id, K::Horizontal, {-r, 0.0}, {r, 0.0}, {0.0, floor_ - 25.0 * mm}, kRound));
     all.push_back(measured(side.id, K::Vertical, {end, -half}, {end, half}, {end + 9.0 * mm, s.shaft * k < 18.0 ? half + 9.0 * mm : 0.0}, kRound));
     if (s.disc > 0.0) {
@@ -131,14 +138,27 @@ core::Document iecDrawing(const std::string& file, const core::DriveShape& s, co
         all.push_back(measured(side.id, K::Vertical, {s.pilotHeight, -s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {end + 18.0 * mm, 0.0}, kRound));
         all.push_back(measured(side.id, K::Vertical, {0.0, -s.disc / 2.0}, {0.0, s.disc / 2.0}, {end + 27.0 * mm, 0.0}, kRound));
     }
+    if (geared) {
+        // The housing of the gears: its length from the mounting face, its height over the axis; how much lower the motor stands.
+        all.push_back(measured(side.id, K::Horizontal, {-s.gearLength, s.gearTop}, {0.0, half}, {-s.gearLength / 2.0, up + (s.disc > 0.0 ? 15.0 : 7.0) * mm}));
+        if (low_ > 0.0) all.push_back(measured(side.id, K::Vertical, {-s.body, -low_}, {end, 0.0}, {-s.body - 8.0 * mm, -low_ / 2.0 + 7.0 * mm}));
+        core::Annotation centre;
+        centre.view = side.id, centre.kind = K::CentreLine, centre.points = {{-s.body - 3.0 * mm, -low_}, {-s.gearLength, -low_}};
+        all.push_back(std::move(centre));
+    }
     // From the shaft: the height of the axis and of the box; the feet, or the holes of the flange.
     const double out_ = -wide_ - 9.0 * mm;
     core::Annotation axis;
-    axis.view = face.id, axis.kind = K::CentreLine, axis.points = {{-wide_ - 3.0 * mm, 0.0}, {wide_ + 3.0 * mm, 0.0}};
+    axis.view = face.id, axis.kind = K::CentreLine, axis.points = {{-wide_ - 3.0 * mm, 0.0}, {right + 3.0 * mm, 0.0}};
     all.push_back(axis);
     axis.points = {{0.0, -down - 3.0 * mm}, {0.0, up + 3.0 * mm}};
     all.push_back(std::move(axis));
-    if (s.boxHeight > r) all.push_back(measured(face.id, K::Vertical, {0.0, 0.0}, {0.0, s.boxHeight}, {out_, s.boxHeight / 2.0}));
+    if (geared) {
+        if (s.boxHeight > r) all.push_back(measured(face.id, K::Horizontal, {0.0, 0.0}, {s.boxHeight, -low_}, {s.boxHeight / 2.0, up + 9.0 * mm}));
+        all.push_back(measured(face.id, K::Vertical, {0.0, 0.0}, {0.0, s.gearTop}, {out_, s.gearTop / 2.0}));
+        if (!feet || s.gearWidth > s.footWidth + 0.5) all.push_back(measured(face.id, K::Horizontal, {-s.gearWidth / 2.0, 0.0}, {s.gearWidth / 2.0, 0.0}, {0.0, floor_ - (feet ? 25.0 : 17.0) * mm}));
+        if (!feet && s.gearBottom > 0.0) all.push_back(measured(face.id, K::Vertical, {0.0, -s.gearBottom}, {0.0, 0.0}, {out_, -s.gearBottom / 2.0}));
+    } else if (s.boxHeight > r) all.push_back(measured(face.id, K::Vertical, {0.0, 0.0}, {0.0, s.boxHeight}, {out_, s.boxHeight / 2.0}));
     if (feet) {
         all.push_back(measured(face.id, K::Vertical, {0.0, -s.height}, {0.0, 0.0}, {out_, -s.height / 2.0}));
         for (const double x : {-s.footAcross / 2.0, s.footAcross / 2.0}) {
