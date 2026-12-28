@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -134,6 +135,72 @@ TEST_CASE("A drive's model is made by its maker's dimension sheet", "[product]")
         CHECK(low[2] == Approx(-shape->body).margin(0.01));
         CHECK(high[0] - low[0] == Approx(shape->across()).margin(0.2));
     }
+}
+
+TEST_CASE("A maker's own model of a drive is unpacked, turned and drawn", "[product][drawing]") {
+    const Folder folder("ctrl3d_product_model");
+    const auto kernel = geom::createKernel();
+    const core::DriveShape made = io::readDrives(kDrives)->motors.at(0).shape;
+    std::string error;
+    // As a maker has it: the shaft along +X. Written by this program, turned by a component of an import.
+    const std::string step = (folder.path / "maker.step").string();
+    if (kernel->isExact()) {
+        const auto body = geom::buildModel(*kernel, *core::drivePart(made, "maker")).shape;
+        REQUIRE(kernel->exportStep(kernel->transformed(body, core::Transform::rotation(0, 1, 0, std::acos(-1.0) / 2.0)), step));
+    } else {
+        std::ofstream(step) << "ISO-10303-21;";
+    }
+    core::DriveShape shape = made;
+    shape.model = step, shape.modelTurn = {0.0, -90.0, 0.0};
+    const std::string file = (folder.path / "shown.ctrl3d").string();
+    const auto part = io::driveDocument(shape, "motor", file, &error);
+    REQUIRE(part);
+    CHECK(part->features().back().type == core::FeatureType::Import);
+    CHECK(std::filesystem::exists(folder.path / "shown.step"));
+    REQUIRE(io::save(*part, file, error));
+    // A model that is not there: the part made by its dimensions; without those nothing, and why.
+    core::DriveShape gone = made;
+    gone.model = (folder.path / "none.step").string();
+    const auto instead = io::driveDocument(gone, "motor", file, &error);
+    REQUIRE(instead);
+    CHECK(instead->features().size() > part->features().size());
+    core::DriveShape nothing;
+    nothing.model = gone.model;
+    CHECK_FALSE(io::driveDocument(nothing, "motor", file, &error));
+    CHECK(error.find("none.step") != std::string::npos);
+    if (!kernel->isExact()) return;
+
+    core::Document read;
+    REQUIRE(io::load(file, read, error));
+    const auto mesh = kernel->tessellate(geom::buildModel(*kernel, read).shape);
+    double low[3] = {1e9, 1e9, 1e9}, high[3] = {-1e9, -1e9, -1e9};
+    for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3)
+        for (std::size_t k = 0; k < 3; ++k) low[k] = std::min(low[k], double(mesh.positions[i + k])), high[k] = std::max(high[k], double(mesh.positions[i + k]));
+    CHECK(high[2] == Approx(shape.shaftLength).margin(0.01));
+    CHECK(low[2] == Approx(-shape.body).margin(0.01));
+    geom::DrawingBuilder builder(*kernel, load);
+    const core::Document sheet = geom::driveDrawing(builder, file, shape, {});
+    CHECK(has(values(sheet.drawing()), 174.0));
+    const auto picture = builder.draw(sheet.drawing(), 0);
+    CHECK(picture.lost.empty());
+    CHECK(picture.warnings.empty());
+}
+
+TEST_CASE("Packed models are unpacked only when they are whole", "[product]") {
+    // gzip of "ISO-10303-21;" as Python's gzip writes it.
+    const unsigned char packed[] = {31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 243, 12, 246, 215, 53, 52, 48, 54, 48, 214, 53, 50, 180, 6, 0, 39, 101, 140, 68, 13, 0, 0, 0};
+    const std::string bytes(reinterpret_cast<const char*>(packed), sizeof packed);
+    CHECK(io::unpackGzip(bytes) == "ISO-10303-21;");
+    CHECK_FALSE(io::unpackGzip(bytes.substr(0, bytes.size() - 6)));
+    CHECK_FALSE(io::unpackGzip("ISO-10303-21;"));
+    CHECK_FALSE(io::unpackGzip(""));
+    // The name of a model stays in its package.
+    const auto read = [](const std::string& file) { return io::readDrives(R"({"motors":[{"name":"M","rated_torque":1,"size":{"shaft":10},"model":{"file":")" + file + R"(","turn":[0,-90,180],"shift":[1,2,3]}}]})")->motors.at(0).shape; };
+    CHECK(read("models/a.stpz").model == "models/a.stpz");
+    CHECK(read("models/a.stpz").modelTurn == std::array<double, 3>{0.0, -90.0, 180.0});
+    CHECK(read("models/a.stpz").modelShift == std::array<double, 3>{1.0, 2.0, 3.0});
+    CHECK(read("../a.stpz").model.empty());
+    CHECK(read("/etc/a").model.empty());
 }
 
 TEST_CASE("A drive's drawing has the dimensions to build it in", "[product][drawing]") {

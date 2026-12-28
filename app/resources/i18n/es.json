@@ -5913,5 +5913,11 @@
  "To buy: %1 bars of %2 mm": "A comprar: %1 barras de %2 mm",
  "Aluminium frame %1 - %2 parts, %3 kg.": "Bastidor de aluminio %1 - %2 piezas, %3 kg.",
  "The frame cannot be put together:\n%1": "El bastidor no se puede montar:\n%1",
- "Product line": "Serie del producto"
+ "Product line": "Serie del producto",
+ "Turn about X:": "Giro alrededor de X:",
+ "Turn about Y:": "Giro alrededor de Y:",
+ "Turn about Z:": "Giro alrededor de Z:",
+ "Shift X:": "Desplazamiento X:",
+ "Shift Y:": "Desplazamiento Y:",
+ "Shift Z:": "Desplazamiento Z:"
 }

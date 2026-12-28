@@ -5913,5 +5913,11 @@
  "To buy: %1 bars of %2 mm": "À acheter : %1 barres de %2 mm",
  "Aluminium frame %1 - %2 parts, %3 kg.": "Châssis en aluminium %1 - %2 pièces, %3 kg.",
  "The frame cannot be put together:\n%1": "Le châssis ne peut pas être assemblé :\n%1",
- "Product line": "Gamme"
+ "Product line": "Gamme",
+ "Turn about X:": "Rotation autour de X :",
+ "Turn about Y:": "Rotation autour de Y :",
+ "Turn about Z:": "Rotation autour de Z :",
+ "Shift X:": "Décalage X :",
+ "Shift Y:": "Décalage Y :",
+ "Shift Z:": "Décalage Z :"
 }

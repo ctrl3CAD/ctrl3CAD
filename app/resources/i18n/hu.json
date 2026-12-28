@@ -5913,5 +5913,11 @@
  "To buy: %1 bars of %2 mm": "Vásárlás: %1 szál, %2 mm",
  "Aluminium frame %1 - %2 parts, %3 kg.": "Alumíniumváz %1 - %2 alkatrész, %3 kg.",
  "The frame cannot be put together:\n%1": "A váz nem állítható össze:\n%1",
- "Product line": "Termékcsalád"
+ "Product line": "Termékcsalád",
+ "Turn about X:": "Elforgatás X körül:",
+ "Turn about Y:": "Elforgatás Y körül:",
+ "Turn about Z:": "Elforgatás Z körül:",
+ "Shift X:": "Eltolás X:",
+ "Shift Y:": "Eltolás Y:",
+ "Shift Z:": "Eltolás Z:"
 }

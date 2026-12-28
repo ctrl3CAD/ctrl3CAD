@@ -5913,5 +5913,11 @@
  "To buy: %1 bars of %2 mm": "Koupit: tyče %2 mm, kusů: %1",
  "Aluminium frame %1 - %2 parts, %3 kg.": "Hliníkový rám %1 - %2 dílů, %3 kg.",
  "The frame cannot be put together:\n%1": "Rám nelze poskládat:\n%1",
- "Product line": "Produktová řada"
+ "Product line": "Produktová řada",
+ "Turn about X:": "Otočení kolem X:",
+ "Turn about Y:": "Otočení kolem Y:",
+ "Turn about Z:": "Otočení kolem Z:",
+ "Shift X:": "Posunutí X:",
+ "Shift Y:": "Posunutí Y:",
+ "Shift Z:": "Posunutí Z:"
 }

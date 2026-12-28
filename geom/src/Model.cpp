@@ -3582,8 +3582,19 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             const char first = dot != std::string::npos && dot + 1 < feature.path.size()
                                    ? feature.path[dot + 1] : ' ';
             const bool brep = first == 'b' || first == 'B';  // .brep, .brp
-            const Shape imported = brep ? kernel.importBrep(feature.path)
-                                        : kernel.importStep(feature.path);
+            Shape imported = brep ? kernel.importBrep(feature.path)
+                                  : kernel.importStep(feature.path);
+            double place[6];
+            for (std::size_t i = 0; i < 6; ++i) {
+                const auto at = feature.params.find(core::kParamPlace[i]);
+                place[i] = at != feature.params.end() ? at->second : 0.0;
+            }
+            if (!imported.isNull() && std::any_of(std::begin(place), std::end(place), [](double each) { return each != 0.0; })) {
+                const double degree = 3.14159265358979323846 / 180.0;
+                using core::Transform;
+                imported = kernel.transformed(imported, Transform::translation(place[3], place[4], place[5]) * Transform::rotation(0, 0, 1, place[2] * degree) *
+                                                            Transform::rotation(0, 1, 0, place[1] * degree) * Transform::rotation(1, 0, 0, place[0] * degree));
+            }
             if (imported.isNull()) {
                 fail((kernel.isExact() ? "the imported file could not be read: "
                                        : "importing geometry needs Open CASCADE: ") + feature.path);

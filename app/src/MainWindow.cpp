@@ -2603,6 +2603,12 @@ void MainWindow::showLibraryWindow() {
             QMessageBox::warning(this, tr("Library to Download"), tr("%1 could not be written.").arg(target));
             return;
         }
+        // A maker's own model lies beside the part.
+        const auto model = [](const QString& part) { return part.left(part.lastIndexOf(QLatin1Char('.'))) + QStringLiteral(".step"); };
+        if (file.endsWith(QStringLiteral(".ctrl3d")) && QFile::exists(model(file)) && !QFile::exists(model(target)) && !QFile::copy(model(file), model(target))) {
+            QMessageBox::warning(this, tr("Library to Download"), tr("%1 could not be written.").arg(model(target)));
+            return;
+        }
         useOwnLibraryPart(target);
     });
     connect(&window, &LibraryWindow::open, &window, [this, &window](const QString& file) {
@@ -4620,6 +4626,18 @@ void MainWindow::updateProperties() {
             });
         });
     };
+    const auto turnRow = [&](const QString& label, const char* key) {
+        QDoubleSpinBox* spin = makeSpin(paramOr(*feature, key, 0.0), parent, false);
+        spin->setRange(-360.0, 360.0);
+        spin->setValue(paramOr(*feature, key, 0.0));
+        m_properties->addRow(label, spin);
+        const std::string name = key;
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, id, name](double value) {
+            later([this, id, name, value] {
+                execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, name, value));
+            });
+        });
+    };
     // A length that may be zero.
     const auto gapRow = [&](const QString& label, const char* key) {
         QDoubleSpinBox* spin = makeSpin(paramOr(*feature, key, 0.0), parent, true);
@@ -5095,6 +5113,12 @@ void MainWindow::updateProperties() {
         }
         case FeatureType::Import:
             note(QString::fromStdString(feature->path));
+            turnRow(tr("Turn about X:"), ctrl3d::core::kParamPlace[0]);
+            turnRow(tr("Turn about Y:"), ctrl3d::core::kParamPlace[1]);
+            turnRow(tr("Turn about Z:"), ctrl3d::core::kParamPlace[2]);
+            gapRow(tr("Shift X:"), ctrl3d::core::kParamPlace[3]);
+            gapRow(tr("Shift Y:"), ctrl3d::core::kParamPlace[4]);
+            gapRow(tr("Shift Z:"), ctrl3d::core::kParamPlace[5]);
             break;
         default:
             note(displayName(*feature));
