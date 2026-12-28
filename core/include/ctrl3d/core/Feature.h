@@ -52,6 +52,9 @@ enum class FeatureType {
 // sheet is flat.
 inline constexpr const char* kParamOnFlat = "onFlat";
 
+// Import: the file's geometry turned about X, Y and Z (degrees, one after another), then shifted (mm).
+inline constexpr const char* kParamPlace[6] = {"turnX", "turnY", "turnZ", "shiftX", "shiftY", "shiftZ"};
+
 // English base name of a feature type, used for automatic names ("Extrude1").
 std::string_view toString(FeatureType type);
 

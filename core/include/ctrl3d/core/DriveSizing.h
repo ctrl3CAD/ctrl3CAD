@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -82,6 +83,11 @@ struct DriveShape {
     double footHole = 0.0;
     double footWidth = 0.0, footLength = 0.0, footPad = 0.0, footThickness = 0.0;
     double boxHeight = 0.0, boxWidth = 0.0, boxLength = 0.0;   // from the axis to its top; its sides
+    // The maker's own model of it, in the package: a STEP file (*.step, or packed by gzip *.stpz) and how it
+    // is put so that the shaft runs along +Z from the mounting face: turned about X, Y and Z (degrees, one
+    // after another), then shifted (mm).
+    std::string model;
+    std::array<double, 3> modelTurn{0.0, 0.0, 0.0}, modelShift{0.0, 0.0, 0.0};
     bool feet() const { return height > 0.0 && footAcross > 0.0 && footAlong > 0.0 && footFrom > 0.0 && footHole > 0.0; }
     bool iec() const { return square <= 0.0 && frame > 0.0; }
     bool known() const { return shaft > 0.0 && shaftLength > 0.0 && body > 0.0 && ((pilot > 0.0 && across() > 0.0) || (iec() && feet())); }

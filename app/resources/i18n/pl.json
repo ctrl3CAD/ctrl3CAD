@@ -5913,5 +5913,11 @@
  "To buy: %1 bars of %2 mm": "Do kupienia: pręty %2 mm, sztuk: %1",
  "Aluminium frame %1 - %2 parts, %3 kg.": "Rama aluminiowa %1 - %2 części, %3 kg.",
  "The frame cannot be put together:\n%1": "Nie można złożyć ramy:\n%1",
- "Product line": "Linia produktów"
+ "Product line": "Linia produktów",
+ "Turn about X:": "Obrót wokół X:",
+ "Turn about Y:": "Obrót wokół Y:",
+ "Turn about Z:": "Obrót wokół Z:",
+ "Shift X:": "Przesunięcie X:",
+ "Shift Y:": "Przesunięcie Y:",
+ "Shift Z:": "Przesunięcie Z:"
 }

@@ -1,6 +1,8 @@
 #include "ctrl3d/geom/ProductDrawing.h"
 
 #include <algorithm>
+#include <array>
+#include <utility>
 #include <cmath>
 
 namespace ctrl3d::geom {
@@ -138,7 +140,6 @@ core::Document iecDrawing(const std::string& file, const core::DriveShape& s, co
 }  // namespace
 
 core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, const core::DriveShape& s, const core::Sheet& fresh) {
-    (void)builder;
     if (s.iec()) return iecDrawing(file, s, fresh);
     core::Drawing drawing;
     core::Sheet& sheet = drawing.sheets[0];
@@ -148,47 +149,57 @@ core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, co
     if (sheet.titleHeight <= 0.0) sheet.titleHeight = 5.0;
     const auto paper = sheet.size();
     const double margin = core::styleOf(sheet.standard).margin, low = margin + sheet.titleBlock.layout.height + (sheet.titleBlock.layout.cells.empty() ? 36.0 : 0.0);
-    const double across = s.across(), long_ = s.body + s.shaftLength;
+    const double across = s.across(), half = across / 2.0;
     // Room for three rows of dimensions round the views, and between them.
     const double wide = paper[0] - 2.0 * margin - 105.0, high = paper[1] - margin - low - 52.0;
-    const auto scale = core::fittingScale(long_ + across, across, wide, high);
+    // The shaft points to the right; its end is seen from there: to the right of it in third angle.
+    core::DrawingView side = seenFrom(drawing, file, "left"), face = seenFrom(drawing, file, "front");
+    // A maker's own model has connectors that reach past its flange: the room for them is measured.
+    std::array<double, 4> along{-s.body, -across / 2.0, s.shaftLength, across / 2.0}, end_{-across / 2.0, -across / 2.0, across / 2.0, across / 2.0};
+    if (!s.model.empty()) {
+        sheet.views = {side, face};
+        builder.prefetchProjections(drawing, 0);  // side by side
+        for (const auto& [view, box] : {std::pair{&side, &along}, std::pair{&face, &end_}})
+            if (const ProjectedView* seen = builder.viewProjection(drawing, *view); seen != nullptr && !seen->edges.empty())
+                for (std::size_t i = 0; i < 4; ++i) (*box)[i] = i < 2 ? std::min((*box)[i], seen->box[i]) : std::max((*box)[i], seen->box[i]);
+    }
+    const double up = std::max(along[3], end_[3]), down = -std::min(along[1], end_[1]), length = along[2] - along[0], width = end_[2] - end_[0];
+    const auto scale = core::fittingScale(length + width, up + down, wide, high);
     sheet.scaleNumerator = scale[0], sheet.scaleDenominator = scale[1];
     const double k = sheet.scale();
     const bool third = sheet.projection == core::Projection::ThirdAngle;
 
-    // The shaft points to the right; its end is seen from there: to the right of it in third angle.
-    core::DrawingView side = seenFrom(drawing, file, "left"), face = seenFrom(drawing, file, "front");
-    const double used = (long_ + across) * k + 60.0, left = (paper[0] - used) / 2.0, middle = low + (paper[1] - margin - low) / 2.0 + 4.0;
-    const double sideAt = third ? left + long_ * k / 2.0 : left + across * k + 60.0 + long_ * k / 2.0, faceAt = third ? left + long_ * k + 60.0 + across * k / 2.0 : left + across * k / 2.0;
+    const double used = (length + width) * k + 60.0, left = (paper[0] - used) / 2.0, middle = low + (paper[1] - margin - low) / 2.0 + 4.0;
+    const double sideAt = third ? left + length * k / 2.0 : left + width * k + 60.0 + length * k / 2.0, faceAt = third ? left + length * k + 60.0 + width * k / 2.0 : left + width * k / 2.0;
     // From the left the paper's x is the model's Z: the mounting face at 0, the shaft beyond it.
     side.position = {sideAt, middle}, face.position = {faceAt, middle};
     side.tangentLines = face.tangentLines = false;
     sheet.views = {side, face};
 
     std::vector<core::Annotation> all;
-    const double mm = 1.0 / k, half = across / 2.0;
-    const auto below = [&](double from, double to, int row) { return measured(side.id, K::Horizontal, {from, -half}, {to, -half}, {(from + to) / 2.0, -half - (10.0 + 8.0 * row) * mm}); };
-    const auto above = [&](double from, double to, double y, int row, double shift = 0.0) { return measured(side.id, K::Horizontal, {from, y}, {to, y}, {(from + to) / 2.0 + shift * mm, half + (8.0 + 7.0 * row) * mm}); };
+    const double mm = 1.0 / k;
+    const auto below = [&](double from, double to, int row) { return measured(side.id, K::Horizontal, {from, -half}, {to, -half}, {(from + to) / 2.0, -down - (10.0 + 8.0 * row) * mm}); };
+    const auto above = [&](double from, double to, double y, int row, double shift = 0.0) { return measured(side.id, K::Horizontal, {from, y}, {to, y}, {(from + to) / 2.0 + shift * mm, up + (8.0 + 7.0 * row) * mm}); };
     const double end = s.shaftLength;
     // Lengths: the body behind its mounting face, the shaft before it, all of it.
     {
-        core::Annotation body = below(-s.body, 0.0, 0), shaft = measured(side.id, K::Horizontal, {0.0, -s.pilot / 2.0}, {end, -s.shaft / 2.0}, {end / 2.0, -half - 10.0 * mm});
-        core::Annotation whole = measured(side.id, K::Horizontal, {-s.body, -s.back() / 2.0}, {end, -s.shaft / 2.0}, {(end - s.body) / 2.0, -half - 18.0 * mm});
+        core::Annotation body = below(-s.body, 0.0, 0), shaft = measured(side.id, K::Horizontal, {0.0, -s.pilot / 2.0}, {end, -s.shaft / 2.0}, {end / 2.0, -down - 10.0 * mm});
+        core::Annotation whole = measured(side.id, K::Horizontal, {-s.body, -s.back() / 2.0}, {end, -s.shaft / 2.0}, {(end - s.body) / 2.0, -down - 18.0 * mm});
         body.points[0].y = -s.back() / 2.0;
         all.push_back(std::move(body)), all.push_back(std::move(shaft)), all.push_back(std::move(whole));
     }
     if (s.plate > 0.0) all.push_back(above(-s.plate, 0.0, s.square / 2.0, 0, -9.0));
-    if (s.pilotHeight > 0.0) all.push_back(measured(side.id, K::Horizontal, {0.0, s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {s.pilotHeight + 7.0 * mm, half + 8.0 * mm}));
+    if (s.pilotHeight > 0.0) all.push_back(measured(side.id, K::Horizontal, {0.0, s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {s.pilotHeight + 7.0 * mm, up + 8.0 * mm}));
     if (s.housingLength > 0.0 && s.housingLength < s.body) all.push_back(above(-s.housingLength, 0.0, s.round / 2.0, 1));
     // Diameters: the shaft's by its end, the pilot's beyond it, a round housing's behind.
     all.push_back(measured(side.id, K::Vertical, {end, -s.shaft / 2.0}, {end, s.shaft / 2.0}, {end + 9.0 * mm, s.shaft * k < 18.0 ? s.shaft / 2.0 + 9.0 * mm : 0.0}, kRound));
     all.push_back(measured(side.id, K::Vertical, {s.pilotHeight, -s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {end + 18.0 * mm, 0.0}, kRound));
     if (s.round > 0.0) all.push_back(measured(side.id, K::Vertical, {s.motorSide() ? -s.housingLength : -s.body, -s.round / 2.0}, {s.motorSide() ? -s.housingLength : -s.body, s.round / 2.0}, {-s.body - 10.0 * mm, 0.0}, kRound));
-    if (s.collar > 0.0 && s.collarLength > 0.0) all.push_back(measured(side.id, K::Horizontal, {s.collarLength, s.collar / 2.0}, {end, s.shaft / 2.0}, {(end + s.collarLength) / 2.0, half + 15.0 * mm}));
+    if (s.collar > 0.0 && s.collarLength > 0.0) all.push_back(measured(side.id, K::Horizontal, {s.collarLength, s.collar / 2.0}, {end, s.shaft / 2.0}, {(end + s.collarLength) / 2.0, up + 15.0 * mm}));
     // The face: its square, the holes' circle and the holes.
     if (s.square > 0.0) {
-        all.push_back(measured(face.id, K::Horizontal, {-s.square / 2.0, -s.square / 2.0 + s.square * 0.2}, {s.square / 2.0, -s.square / 2.0 + s.square * 0.2}, {0.0, -half - 10.0 * mm}));
-        all.push_back(measured(face.id, K::Vertical, {-s.square / 2.0 + s.square * 0.2, -s.square / 2.0}, {-s.square / 2.0 + s.square * 0.2, s.square / 2.0}, {-half - 9.0 * mm, 0.0}));
+        all.push_back(measured(face.id, K::Horizontal, {-s.square / 2.0, -s.square / 2.0 + s.square * 0.2}, {s.square / 2.0, -s.square / 2.0 + s.square * 0.2}, {0.0, -down - 10.0 * mm}));
+        all.push_back(measured(face.id, K::Vertical, {-s.square / 2.0 + s.square * 0.2, -s.square / 2.0}, {-s.square / 2.0 + s.square * 0.2, s.square / 2.0}, {end_[0] - 9.0 * mm, 0.0}));
     }
     if (s.circle > 0.0) {
         const double at = s.circle / 2.0 * std::sqrt(0.5);
@@ -200,14 +211,14 @@ core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, co
         // Said by a leader: a dimension across it would run over the shaft.
         core::Annotation circle;
         circle.view = face.id, circle.kind = K::Note, circle.points = {{-s.circle / 2.0 * 0.5, s.circle / 2.0 * std::sqrt(0.75)}};
-        circle.text = kRound + number(s.circle, sheet), circle.place = {-half * 0.5 - 9.0 * mm, half + 8.0 * mm};
+        circle.text = kRound + number(s.circle, sheet), circle.place = {-half * 0.5 - 9.0 * mm, up + 8.0 * mm};
         all.push_back(std::move(circle));
         core::Annotation hole;
         hole.view = face.id, hole.kind = K::Diameter, hole.centre = {at, at};
         hole.radius = (s.hole > 0.0 ? s.hole : s.thread) / 2.0;
         hole.prefix = "4\xC3\x97 ";
         if (s.hole <= 0.0) hole.text = "M" + number(s.thread, sheet) + (s.threadDepth > 0.0 ? " \xC3\x97 " + number(s.threadDepth, sheet) : std::string());
-        hole.place = {at + 9.0 * mm, half + 7.0 * mm};
+        hole.place = {at + 9.0 * mm, up + 7.0 * mm};
         all.push_back(std::move(hole));
     }
     // The key (and in brackets the height over it and the shaft) and the thread in the shaft's end: too small to dimension.

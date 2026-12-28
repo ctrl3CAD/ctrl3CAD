@@ -13,6 +13,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Zip.h"
+
 namespace ctrl3d::io {
 
 namespace {
@@ -387,6 +389,13 @@ core::DriveShape shapeOf(const json& product, const char* key = "size") {
         const double value = numberOf(*size, name);
         if (value > 0.0 && value < 10000.0) out.*member = value;
     }
+    if (const auto model = product.find("model"); model != product.end() && model->is_object() && plainPath(textOf(*model, "file"))) {
+        out.model = textOf(*model, "file");
+        for (const auto& [name, to, most] : {std::tuple{"turn", &out.modelTurn, 360.0}, std::tuple{"shift", &out.modelShift, 10000.0}})
+            if (const auto three = model->find(name); three != model->end() && three->is_array() && three->size() == 3)
+                for (std::size_t i = 0; i < 3; ++i)
+                    if ((*three)[i].is_number()) (*to)[i] = std::clamp((*three)[i].get<double>(), -most, most);
+    }
     return out;
 }
 }  // namespace
@@ -435,11 +444,70 @@ core::DriveCatalogue driveCatalogue(const std::string& folder) {
         const auto text = readAll(pathOf(folder + "/" + each.folder() + "/drives.json"));
         if (!text) continue;
         if (auto one = readDrives(*text)) {
+            const auto placed = [&](core::DriveShape& shape) {
+                if (!shape.model.empty()) shape.model = folder + "/" + each.folder() + "/" + shape.model;
+            };
+            for (auto& motor : one->motors) {
+                placed(motor.shape);
+                for (auto& form : motor.forms) placed(form.second);
+            }
+            for (auto& gearbox : one->gearboxes) placed(gearbox.shape);
             out.motors.insert(out.motors.end(), one->motors.begin(), one->motors.end());
             out.gearboxes.insert(out.gearboxes.end(), one->gearboxes.begin(), one->gearboxes.end());
         }
     }
     return out;
+}
+
+std::optional<std::string> unpackGzip(const std::string& bytes) {
+    const auto at = [&](std::size_t i) { return i < bytes.size() ? static_cast<unsigned char>(bytes[i]) : 0u; };
+    if (bytes.size() < 18 || at(0) != 0x1Fu || at(1) != 0x8Bu || at(2) != 8u) return std::nullopt;
+    const unsigned flags = at(3);
+    std::size_t from = 10;
+    if (flags & 4u) from += 2 + at(from) + (at(from + 1) << 8);
+    for (const unsigned text : {8u, 16u})  // its name, a comment
+        if (flags & text) {
+            while (from < bytes.size() && bytes[from] != 0) ++from;
+            ++from;
+        }
+    if (flags & 2u) from += 2;
+    if (from + 8 >= bytes.size()) return std::nullopt;
+    std::string out;
+    if (!inflate(reinterpret_cast<const unsigned char*>(bytes.data()) + from, bytes.size() - from - 8, out)) return std::nullopt;
+    const std::size_t end = bytes.size() - 4;
+    const std::uint32_t said = at(end) | (at(end + 1) << 8) | (at(end + 2) << 16) | (at(end + 3) << 24);
+    if (said != static_cast<std::uint32_t>(out.size())) return std::nullopt;
+    return out;
+}
+
+std::optional<core::Document> driveDocument(const core::DriveShape& shape, const std::string& name, const std::string& file, std::string* error) {
+    const auto made = [&](const std::string& why) {
+        auto part = core::drivePart(shape, name);
+        if (!part && error != nullptr) *error = why;
+        return part;
+    };
+    if (shape.model.empty()) return made("the library does not say how big it is");
+    auto text = readAll(pathOf(shape.model));
+    if (text && text->size() > 2 && static_cast<unsigned char>((*text)[0]) == 0x1Fu && static_cast<unsigned char>((*text)[1]) == 0x8Bu) text = unpackGzip(*text);
+    if (!text || text->compare(0, 9, "ISO-10303") != 0) return made("its model could not be read: " + shape.model);
+    std::error_code code;
+    const fs::path beside = fs::absolute(pathOf(file), code).replace_extension(".step");
+    if (fs::file_size(beside, code) != text->size() || code || readAll(beside) != text) {
+        std::ofstream to(beside, std::ios::binary);
+        if (!to.write(text->data(), static_cast<std::streamsize>(text->size()))) return made("its model could not be written to " + beside.string());
+    }
+    core::Document part(core::DocumentType::Part, name);
+    core::Feature body;
+    body.type = core::FeatureType::Import, body.name = "Model";
+    const std::u8string where = beside.generic_u8string();
+    body.path.assign(where.begin(), where.end());
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (shape.modelTurn[i] != 0.0) body.params[core::kParamPlace[i]] = shape.modelTurn[i];
+        if (shape.modelShift[i] != 0.0) body.params[core::kParamPlace[3 + i]] = shape.modelShift[i];
+    }
+    part.addFeature(std::move(body));
+    part.markSaved();
+    return part;
 }
 
 std::optional<std::vector<core::SlottedProfile>> readProfiles(const std::string& text, std::string* error) {

@@ -89,6 +89,8 @@ A double click on a feature in the tree opens the window it was made in. The rig
 
 **Material** (Features tab) sets the material from the library and a colour of your own. It gives the part its colour and density, so **Volume and Mass** knows the mass. Opacity can be 5 to 100 %. Imported STEP parts keep their colours.
 
+An **imported STEP file** can be turned about the three axes and shifted: select it in the tree and set the values in the panel below.
+
 **Single faces** can be coloured: select them and choose Material. The colour goes before the part's, is saved, written to STEP and shown in assemblies, and stays on its face when a later change renumbers the faces. When a change splits a face in two, one piece keeps the colour.
 
 **Properties** (File > Properties…) hold the part number, description, finish, supplier and properties of your own, for parts lists and title blocks.

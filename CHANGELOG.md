@@ -16,6 +16,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Several faces can be selected with Shift or Ctrl. Linear patterns can follow the directions of the sketch.
 - View cube, with its corner and the place of the view bar chosen in the settings.
 - The toolbar is split into Assembly, Piping, HVAC, Electrical, Hydraulics and Motion tabs, so nothing is hidden. A checked icon is orange.
+- An imported STEP file can be turned and shifted (MCP `import_step`: `turn`, `shift`).
 - Open takes STEP files; files on the command line or double-clicked are opened.
 - Patterns of many holes and forms are many times faster.
 
@@ -61,6 +62,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Dimensions that lost their edge after a change of the model are found and put back.
 - Drawings of large assemblies: projections side by side and kept on the disk, a sheet that zooms at once.
 - Greek letters are written properly in PDF; texts on the screen keep their width as in the PDF.
+- A view whose exact outlines cannot be worked out is made from the mesh instead of staying empty, and lines that came out far off the body are left out.
 
 ### Piping and plant
 - Pipes, fittings, flanges, gaskets, bolts, valves, supports and equipment to EN and ASME, with a flange generator.
@@ -95,6 +97,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 ### Library and render
 - Library to Download: robots, motors, gearboxes and aluminium profiles with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
 - Every product of the library has a 3D model to turn and a drawing with its main dimensions; motors and gearboxes go into an assembly as parts (MCP `library_product`).
+- A package can carry the maker's own model of a motor or a gearbox: it is shown, drawn with its dimensions and placed instead of the simplified one, with its STEP file beside the part.
 - IEC motors in the library, with feet (B3) or a flange (B5): one motor in the list for each mounting.
 - Drive Sizing chooses from the downloaded motors and gearboxes.
 - 65 aluminium profiles with T-slots by item, Bosch Rexroth, MiniTec and OpenBuilds: a piece of any length with its drawing and section values, and bars of a Structural Member.

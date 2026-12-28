@@ -2757,14 +2757,26 @@ struct Server::Impl {
         add("import_step",
             "Imports a STEP file as a feature. It becomes the body, or is united with the "
             "existing body. Needs an exact kernel. Undoable.",
-            objectSchema({{"path", {{"type", "string"}, {"description", "STEP file path"}}}},
+            objectSchema({{"path", {{"type", "string"}, {"description", "STEP file path"}}},
+                          {"turn", {{"type", "array"}, {"description", "[x, y, z] degrees about the axes, one after another"}}},
+                          {"shift", {{"type", "array"}, {"description", "[x, y, z] mm, after the turn"}}}},
                          {"path"}),
             [this](const json& args) {
                 if (!args.contains("path") || !args["path"].is_string() ||
                     args["path"].get<std::string>().empty()) {
                     throw ParamError("'path' must be a non-empty string");
                 }
-                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Import);
+                std::map<std::string, double> place;
+                for (std::size_t part = 0; part < 2; ++part) {
+                    const char* key = part == 0 ? "turn" : "shift";
+                    if (!args.contains(key)) continue;
+                    const json& three = args[key];
+                    if (!three.is_array() || three.size() != 3 || !std::all_of(three.begin(), three.end(), [](const json& each) { return each.is_number(); }))
+                        throw ParamError(std::string("'") + key + "' is three numbers");
+                    for (std::size_t i = 0; i < 3; ++i)
+                        if (three[i].get<double>() != 0.0) place[core::kParamPlace[3 * part + i]] = three[i].get<double>();
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Import, std::string(), std::move(place));
                 command->setPath(args["path"].get<std::string>());
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
@@ -7834,7 +7846,7 @@ struct Server::Impl {
             });
         add("library_product",
             "A product of the library as a model and a drawing with its main dimensions: 'name' is a motor's or a gearbox's name as drives.json has it ('1FK7042-2AF71', 'PLE080 i=5'; a motor with several mountings ends with one: '90 LP/4 B3') or a "
-            "robot's id, or an aluminium profile of profile_list ('length' mm of it, 200). 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive, made of features by the maker's dimension sheet; an assembly (*.ctrl3dasm) for a robot. "
+            "robot's id, or an aluminium profile of profile_list ('length' mm of it, 200). 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive: its maker's own model where the package has one ('maker_model', its *.step laid beside), else made of features by the dimension sheet; an assembly (*.ctrl3dasm) for a robot. "
             "'drawing' saves its sheet: *.ctrl3ddrw (with 'model'), *.pdf, *.svg or *.dxf. Returns its dimensions in mm.",
             objectSchema({{"name", {{"type", "string"}}}, {"length", {{"type", "number"}}}, {"packages", {{"type", "string"}}}, {"library", {{"type", "string"}, {"description", "Folder of the robots, as in place_robot"}}}, {"model", {{"type", "string"}}},
                           {"drawing", {{"type", "string"}}}}, {"name"}),
@@ -7862,9 +7874,8 @@ struct Server::Impl {
                     maker = slotted->maker, mass = core::valuesOf(*slotted).mass * length / 1000.0;
                     out["maker"] = maker, out["profile"] = slottedJson(*slotted), out["length"] = length;
                 } else if (shape != nullptr) {
-                    model = core::drivePart(*shape, maker + " " + name);
-                    if (!model) throw ToolError("The library does not say how big " + name + " is");
-                    out["maker"] = maker;
+                    // Below, when it is known where it goes: a maker's own model is laid beside it.
+                    out["maker"] = maker, out["maker_model"] = !shape->model.empty();
                     out["size"] = {{"across", shape->across()}, {"body_length", shape->body}, {"shaft", shape->shaft}, {"shaft_length", shape->shaftLength}, {"pilot", shape->pilot}, {"bolt_circle", shape->circle},
                                    {shape->hole > 0.0 ? "hole" : "thread", shape->hole > 0.0 ? shape->hole : shape->thread}};
                 } else {
@@ -7885,7 +7896,8 @@ struct Server::Impl {
                         std::error_code code;
                         if (!path.empty()) std::filesystem::remove(path, code);
                     }
-                } away{keep ? std::string() : file};
+                } away{keep ? std::string() : file}, awayModel{shape != nullptr && !keep ? std::filesystem::path(file).replace_extension(".step").string() : std::string()};
+                if (shape != nullptr && !(model = io::driveDocument(*shape, maker + " " + name, file, &error))) throw ToolError("No model of " + name + ": " + error);
                 if (keep || args.contains("drawing")) {
                     if (!io::save(*model, file, error)) throw ToolError("The model could not be saved: " + error);
                     if (keep) out["model"] = file;

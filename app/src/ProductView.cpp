@@ -1,5 +1,6 @@
 #include "ProductView.h"
 
+#include <QApplication>
 #include <QDir>
 #include <QLabel>
 #include <QRegularExpression>
@@ -14,6 +15,7 @@
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/ProductDrawing.h"
 #include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/Packages.h"
 #include "ctrl3d/io/RobotFiles.h"
 
 namespace core = ctrl3d::core;
@@ -35,6 +37,7 @@ QString fileFor(const QString& name, const char* ending) {
 
 ProductView::ProductView(const Settings& settings, core::Sheet sheet, QWidget* parent) : QTabWidget(parent), m_sheet(std::move(sheet)), m_kernel(geom::createKernel()) {
     m_builder = std::make_unique<geom::DrawingBuilder>(*m_kernel, load);
+    if (const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation); !cache.isEmpty()) m_builder->setProjectionCache(QDir(cache).filePath(QStringLiteral("projections")).toStdString());
     m_model = new QStackedWidget(this);
     m_viewport = new Viewport(m_model);
     m_viewport->setBasePlanesVisible(false);
@@ -94,10 +97,17 @@ void ProductView::show(const core::Document& model, const QString& file) {
 }
 
 bool ProductView::showDrive(const core::DriveShape& shape, const QString& maker, const QString& name, double mass) {
-    const auto part = core::drivePart(shape, (maker + QLatin1Char(' ') + name).toStdString());
+    const QString file = fileFor(maker + QLatin1Char(' ') + name, ".ctrl3d");
+    // A maker's own model takes a while to read.
+    if (!shape.model.empty()) QApplication::setOverrideCursor(Qt::WaitCursor);
+    struct Back {
+        bool waiting;
+        ~Back() { if (waiting) QApplication::restoreOverrideCursor(); }
+    } back{!shape.model.empty()};
+    const auto part = io::driveDocument(shape, (maker + QLatin1Char(' ') + name).toStdString(), file.toStdString());
     if (!part) return false;
     m_robot.clear(), m_slotted.reset(), m_shape = shape, m_maker = maker, m_name = name, m_mass = mass;
-    show(*part, fileFor(maker + QLatin1Char(' ') + name, ".ctrl3d"));
+    show(*part, file);
     return true;
 }
 

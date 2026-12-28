@@ -3187,7 +3187,7 @@ public:
                     parts.emplace_back(part, kind);
                 }
             };
-            if (faces > meshAbove) {
+            const auto byMesh = [&] {
                 view.fromMesh = true;
                 {
                     // Views worked out side by side may mesh the same body: one at a time.
@@ -3213,7 +3213,8 @@ public:
                         keep(out.Rg1LineHCompound(), ProjectedEdge::Kind::HiddenSmooth);
                     }
                 }
-            } else {
+            };
+            const auto exactly = [&] {
                 Handle(HLRBRep_Algo) algo = new HLRBRep_Algo();
                 algo->Add(occ);
                 algo->Projector(projector);
@@ -3232,6 +3233,17 @@ public:
                         keep(out.Rg1LineHCompound(), ProjectedEdge::Kind::HiddenSmooth);
                     }
                 }
+            };
+            if (faces > meshAbove) {
+                byMesh();
+            } else {
+                // On a few freeform faces the exact way gives up: the view is then made from the mesh.
+                try {
+                    exactly();
+                } catch (const Standard_Failure&) {
+                    parts.clear();
+                }
+                if (parts.empty()) byMesh();
             }
             double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
             const auto grow = [&](double x, double y) {
@@ -3241,6 +3253,27 @@ public:
                 y1 = std::max(y1, y);
             };
             const double step = std::max(tolerance, 1e-4);
+            // Now and then the outline of a small freeform face comes out as a line off into nowhere: nothing
+            // of a body is drawn outside the box round it.
+            std::array<double, 4> most{1e300, 1e300, -1e300, -1e300};
+            {
+                Bnd_Box box;
+                BRepBndLib::Add(occ, box, false);
+                if (!box.IsVoid() && !box.IsOpen()) {
+                    const gp_Pnt low = box.CornerMin(), high = box.CornerMax();
+                    const gp_Dir across = axes.XDirection(), upward = axes.YDirection();
+                    for (int i = 0; i < 8; ++i) {
+                        const gp_XYZ corner(i & 1 ? high.X() : low.X(), i & 2 ? high.Y() : low.Y(), i & 4 ? high.Z() : low.Z());
+                        const double x = corner.Dot(across.XYZ()), y = corner.Dot(upward.XYZ());
+                        most = {std::min(most[0], x), std::min(most[1], y), std::max(most[2], x), std::max(most[3], y)};
+                    }
+                    const double spare = 0.01 * std::hypot(most[2] - most[0], most[3] - most[1]) + 10.0 * step;
+                    most = {most[0] - spare, most[1] - spare, most[2] + spare, most[3] + spare};
+                } else {
+                    most = {-1e300, -1e300, 1e300, 1e300};
+                }
+            }
+            const auto astray = [&](const std::array<double, 2>& p) { return !(p[0] >= most[0] && p[0] <= most[2] && p[1] >= most[1] && p[1] <= most[3]); };
             for (const auto& [part, kind] : parts) {
                 for (TopExp_Explorer at(part, TopAbs_EDGE); at.More(); at.Next()) {
                     const TopoDS_Edge& edge = TopoDS::Edge(at.Current());
@@ -3293,6 +3326,9 @@ public:
                         if (out.points.size() < 2) {
                             continue;
                         }
+                    }
+                    if (std::any_of(out.points.begin(), out.points.end(), astray)) {
+                        continue;
                     }
                     for (const auto& p : out.points) {
                         grow(p[0], p[1]);

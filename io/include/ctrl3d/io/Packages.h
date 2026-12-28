@@ -87,6 +87,13 @@ core::DriveCatalogue driveCatalogue(const std::string& folder);
 // Of one package's drives.json; nothing, with 'error', when it is none.
 std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::string* error = nullptr);
 
+// A drive as a part for 'file' (*.ctrl3d, not written here): its maker's own model when the package has one,
+// unpacked beside 'file' as *.step, otherwise core::drivePart. Nothing, with 'error', when neither can be had.
+std::optional<core::Document> driveDocument(const core::DriveShape& shape, const std::string& name, const std::string& file, std::string* error = nullptr);
+
+// What a gzip file (*.stpz, *.gz) holds; nothing when it is damaged.
+std::optional<std::string> unpackGzip(const std::string& bytes);
+
 // The aluminium profiles of the packages in a folder, and those of one package's profiles.json.
 std::vector<core::SlottedProfile> slottedProfiles(const std::string& folder);
 std::optional<std::vector<core::SlottedProfile>> readProfiles(const std::string& text, std::string* error = nullptr);

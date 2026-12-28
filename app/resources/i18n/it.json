@@ -5913,5 +5913,11 @@
  "To buy: %1 bars of %2 mm": "Da acquistare: %1 barre da %2 mm",
  "Aluminium frame %1 - %2 parts, %3 kg.": "Telaio in alluminio %1 - %2 pezzi, %3 kg.",
  "The frame cannot be put together:\n%1": "Il telaio non può essere composto:\n%1",
- "Product line": "Linea di prodotto"
+ "Product line": "Linea di prodotto",
+ "Turn about X:": "Rotazione attorno a X:",
+ "Turn about Y:": "Rotazione attorno a Y:",
+ "Turn about Z:": "Rotazione attorno a Z:",
+ "Shift X:": "Spostamento X:",
+ "Shift Y:": "Spostamento Y:",
+ "Shift Z:": "Spostamento Z:"
 }
