@@ -93,8 +93,19 @@ struct Bar {
     double angles[2] = {90.0, 90.0};
 };
 
+// What another bar is cut to: the bar full, one with slots without them too, so that nothing reaches in.
+core::Profile filled(const Bar& bar) {
+    const core::MemberProfile& of = bar.body.profile;
+    if (of.kind != core::MemberKind::Slotted) return withoutHollow(bar.section);
+    const double turn = of.turn * kPi / 180.0, x = of.width / 2.0, y = of.height / 2.0;
+    core::Profile out;
+    for (const Point2& p : {Point2{-x, -y}, Point2{x, -y}, Point2{x, y}, Point2{-x, y}})
+        out.outer.points.push_back({p.x * std::cos(turn) - p.y * std::sin(turn), p.x * std::sin(turn) + p.y * std::cos(turn)});
+    return out;
+}
+
 Shape extruded(Kernel& kernel, const Bar& bar, bool hollow) {
-    Shape made = kernel.extrude({hollow ? bar.section : withoutHollow(bar.section)}, bar.body.frame, -bar.spare[0], bar.body.run + bar.spare[1]);
+    Shape made = kernel.extrude({hollow ? bar.section : filled(bar)}, bar.body.frame, -bar.spare[0], bar.body.run + bar.spare[1]);
     const double reach = 4.0 * (std::max(bar.half.x, bar.half.y) * 2.0 + std::max(bar.spare[0], bar.spare[1])) + 10.0;
     for (const auto& saws : bar.saws)
         for (const Saw& saw : saws)
@@ -757,7 +768,8 @@ WeldList weldList(Kernel& kernel, const core::Document& document) {
         const int low = piece.angle[0] <= piece.angle[1] ? 0 : 1;
         item.angle[0] = piece.angle[low], item.angle[1] = piece.angle[1 - low];
         item.shaped[0] = piece.shaped[low], item.shaped[1] = piece.shaped[1 - low];
-        item.mass = mark.volume * density * 1e-9;
+        const double own = piece.kind == WeldBody::Kind::Bar ? core::massPerMetre(piece.profile) : 0.0;     // its maker's
+        item.mass = own > 0.0 ? own * item.length / 1000.0 : mark.volume * density * 1e-9;
         item.shape = kernel.transformed(piece.shape, lying * mark.home.inverse());
         item.pieces.push_back(i);
         item.places.push_back(mark.home * lying.inverse());
@@ -783,6 +795,9 @@ std::vector<WeldSeam> weldSeams(Kernel& kernel, const WeldList& list, double thr
     for (std::size_t a = 0; a < list.pieces.size(); ++a)
         for (std::size_t b = a + 1; b < list.pieces.size(); ++b) {
             if (!boxes[a] || !boxes[b]) continue;
+            // Profiles with slots are joined with brackets, not welded.
+            const auto slotted = [&](std::size_t k) { return list.pieces[k].kind == WeldBody::Kind::Bar && list.pieces[k].profile.kind == core::MemberKind::Slotted; };
+            if (slotted(a) || slotted(b)) continue;
             bool apart = false;
             for (std::size_t k = 0; k < 3; ++k) apart = apart || (*boxes[a])[k] > (*boxes[b])[k + 3] + 0.01 || (*boxes[b])[k] > (*boxes[a])[k + 3] + 0.01;
             if (apart) continue;
@@ -905,7 +920,8 @@ std::vector<WeldCutting> weldCutting(const core::Document& document, const WeldL
             one.profile = item.profile, one.profile.turn = 0.0;
             if (const auto section = core::memberSection(one.profile)) {
                 const double area = core::sectionValues(*section).area;
-                one.massPerMetre = area * density * 1e-6;
+                const double own = core::massPerMetre(one.profile);
+                one.massPerMetre = own > 0.0 ? own : area * density * 1e-6;
             }
             out.push_back(one);
             order.push_back(key);

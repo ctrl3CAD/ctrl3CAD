@@ -999,6 +999,11 @@ QWidget* MainWindow::buildRibbon() {
                                        tr("A stiffening plate in the corner of two selected flat faces"));
     connect(gussetAction, &QAction::triggered, this, [this] { addWeldPlate(true); });
     weldments->addAction(gussetAction);
+    QAction* profileFrameAction = makeAction("profile-frame", "profile-frame", tr("Aluminium Frame"),
+                                             tr("A frame of a maker's aluminium profiles: posts, beams on every level, brackets with screws "
+                                                "and T-nuts, feet and caps; its cut list, bars to buy, mass and how far a loaded beam sags"));
+    connect(profileFrameAction, &QAction::triggered, this, &MainWindow::profileFrame);
+    weldments->addAction(profileFrameAction);
     QAction* cutListAction = makeAction("cut-list", "cut-list", tr("Cut List"),
                                         tr("What the frame is made of: its bill, how the bars are cut out of "
                                            "stock, the welds, and the frame as an assembly of its parts"));
@@ -1155,6 +1160,17 @@ QString sectionText(const ctrl3d::core::SectionValues& v, bool tables) {
         if (v.Iw > 0.0) torsion += MainWindow::tr(", Iw %1 cm⁶").arg(n(v.Iw / 1e6, 1));
         lines << torsion + MainWindow::tr(", Avz %1 cm²").arg(n(v.Avz / 100.0, 2));
     }
+    return lines.join(QLatin1Char('\n'));
+}
+
+// What its maker says of an aluminium profile.
+QString slottedText(const ctrl3d::core::SlottedProfile& p) {
+    const auto n = [](double value, int digits) { return QLocale().toString(value, 'f', digits); };
+    const ctrl3d::core::SlottedValues v = ctrl3d::core::valuesOf(p);
+    QStringList lines;
+    lines << MainWindow::tr("%1 x %2 mm, slot %3 mm for %4").arg(n(p.width, 0), n(p.height, 0), QLocale().toString(p.slot), QString::fromStdString(p.screw));
+    lines << MainWindow::tr("A %1 cm², %2 kg/m").arg(n(v.area / 100.0, 2), n(v.mass, 2));
+    lines << MainWindow::tr("Ix %1 cm⁴, Iy %2 cm⁴").arg(n(v.ix / 1e4, 2), n(v.iy / 1e4, 2));
     return lines.join(QLatin1Char('\n'));
 }
 
@@ -2446,6 +2462,11 @@ QWidget* MainWindow::buildTaskPane() {
         }
     });
     connect(m_library, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
+        if (item->data(0, Qt::UserRole + 7).toBool()) {
+            if (isAssembly()) profileFrame();
+            else addStructuralMember();
+            return;
+        }
         const QString own = item->data(0, Qt::UserRole + 1).toString();
         const QString piping = item->data(0, Qt::UserRole + 3).toString();
         const QString robot = item->data(0, Qt::UserRole + 4).toString();
@@ -2549,15 +2570,15 @@ void MainWindow::refreshPackages() {
     qDeleteAll(m_packageRoot->takeChildren());
     const QString folder = LibraryWindow::folder();
     for (const ctrl3d::io::Package& p : ctrl3d::io::installedPackages(folder.toStdString())) {
-        const bool robot = p.kind == "robot", drives = p.kind == "drives";
-        if (!robot && !drives) continue;
+        const bool robot = p.kind == "robot", profiles = p.kind == "profiles";
+        if (!robot && !profiles && p.kind != "drives") continue;
         auto* item = new QTreeWidgetItem(m_packageRoot);
         item->setText(0, QString::fromStdString(p.maker + " " + p.name));
         item->setData(0, Qt::UserRole, -1);
-        item->setData(0, robot ? Qt::UserRole + 4 : Qt::UserRole + 6, robot ? QVariant(QString::fromStdString(p.id)) : QVariant(true));
+        item->setData(0, robot ? Qt::UserRole + 4 : profiles ? Qt::UserRole + 7 : Qt::UserRole + 6, robot ? QVariant(QString::fromStdString(p.id)) : QVariant(true));
         const QString picture = p.preview.empty() ? QString() : folder + QLatin1Char('/') + QString::fromStdString(p.folder() + "/" + p.preview);
-        item->setIcon(0, QFile::exists(picture) ? QIcon(picture) : Icons::get(robot ? "robot-arm" : "drive-sizing"));
-        item->setToolTip(0, QString::fromStdString(p.summary) + QLatin1Char('\n') + (robot ? tr("Double click to place it") : tr("Double click to size a drive with it")));
+        item->setIcon(0, QFile::exists(picture) ? QIcon(picture) : Icons::get(robot ? "robot-arm" : profiles ? "profile-frame" : "drive-sizing"));
+        item->setToolTip(0, QString::fromStdString(p.summary) + QLatin1Char('\n') + (robot ? tr("Double click to place it") : profiles ? tr("Double click to build a frame of them") : tr("Double click to size a drive with it")));
     }
     m_packageRoot->setHidden(m_packageRoot->childCount() == 0);
 }
@@ -5022,6 +5043,12 @@ void MainWindow::updateProperties() {
             break;
         case FeatureType::StructuralMember: {
             const ctrl3d::core::MemberProfile profile = ctrl3d::geom::memberProfileOf(*feature);
+            if (profile.kind == ctrl3d::core::MemberKind::Slotted) {
+                note(QString::fromStdString(ctrl3d::core::fullName(profile.slotted)));
+                note(slottedText(profile.slotted));
+                note(tr("Double click the feature in the tree to change the profile."));
+                break;
+            }
             const bool round = profile.kind == ctrl3d::core::MemberKind::RoundTube ||
                                profile.kind == ctrl3d::core::MemberKind::RoundBar;
             const bool hollow = profile.kind != ctrl3d::core::MemberKind::FlatBar &&
@@ -10091,6 +10118,7 @@ QString memberKindText(ctrl3d::core::MemberKind kind) {
         case ctrl3d::core::MemberKind::RoundBar:  return MainWindow::tr("Round bar");
         case ctrl3d::core::MemberKind::IBeam:     return MainWindow::tr("I beam");
         case ctrl3d::core::MemberKind::Channel:   return MainWindow::tr("Channel (U)");
+        case ctrl3d::core::MemberKind::Slotted:   return MainWindow::tr("Aluminium profile with T-slots");
     }
     return {};
 }
@@ -10105,19 +10133,28 @@ std::vector<std::pair<std::string, ctrl3d::core::ToolboxKind>> rolledKinds(int c
 }
 }  // namespace
 
-bool MainWindow::askMember(std::map<std::string, double>& params) {
+bool MainWindow::askMember(std::map<std::string, double>& params, std::string& words) {
     const auto value = [&](const char* key, double fallback) {
         const auto found = params.find(key);
         return found != params.end() ? found->second : fallback;
     };
+    // The makers' profiles of the downloaded library; the one the bars have, should its package be gone.
+    std::vector<ctrl3d::core::SlottedProfile> slotted = ctrl3d::io::slottedProfiles(LibraryWindow::folder().toStdString());
+    const int before = static_cast<int>(std::lround(value(ctrl3d::geom::kParamProfile, 0.0)));
+    std::string had;
+    if (before == 7) {
+        const ctrl3d::core::SlottedProfile now = ctrl3d::core::slottedOf(params, words);
+        had = ctrl3d::core::fullName(now);
+        if (ctrl3d::core::findSlotted(slotted, had) == nullptr) slotted.insert(slotted.begin(), now);
+    }
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Structural Member"));
     auto* form = new QFormLayout(&dialog);
     auto* kind = new QComboBox(&dialog);
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < (slotted.empty() ? 7 : 8); ++i) {
         kind->addItem(memberKindText(static_cast<ctrl3d::core::MemberKind>(i)));
     }
-    kind->setCurrentIndex(std::clamp(static_cast<int>(std::lround(value(ctrl3d::geom::kParamProfile, 0.0))), 0, 6));
+    kind->setCurrentIndex(std::clamp(static_cast<int>(std::lround(value(ctrl3d::geom::kParamProfile, 0.0))), 0, kind->count() - 1));
     form->addRow(tr("Profile:"), kind);
     const auto spin = [&](double shown) {
         auto* box = new LengthSpin(&dialog);
@@ -10156,7 +10193,14 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
     auto* values = new QLabel(&dialog);
     values->setTextInteractionFlags(Qt::TextSelectableByMouse);
     form->addRow(values);
+    auto* standard = new QComboBox(&dialog);
+    standard->setMaxVisibleItems(20);
     const auto revalue = [=] {
+        if (kind->currentIndex() == 7) {
+            const auto* found = ctrl3d::core::findSlotted(slotted, standard->currentText().toStdString());
+            values->setText(found != nullptr ? slottedText(*found) : QString());
+            return;
+        }
         ctrl3d::core::MemberProfile profile;
         profile.kind = static_cast<ctrl3d::core::MemberKind>(kind->currentIndex());
         profile.width = width->value();
@@ -10168,12 +10212,10 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
         values->setText(section ? sectionText(ctrl3d::core::sectionValues(*section), false) : QString());
     };
     for (LengthSpin* each : {width, height, wall, flange, root}) connect(each, &LengthSpin::valueChanged, &dialog, revalue);
-    connect(kind, &QComboBox::currentIndexChanged, &dialog, revalue);
     // The standard sizes of a tube or an angle (EN 10219, EN 10056) fill the fields; any size stays typable.
-    auto* standard = new QComboBox(&dialog);
-    standard->setMaxVisibleItems(20);
     form->insertRow(1, tr("Standard size:"), standard);
-    const auto standards = [](int chosen) {
+    const auto rolled = [](int chosen) { return chosen == 5 || chosen == 6; };
+    const auto standards = [slotted, rolled](int chosen) {
         using ctrl3d::core::ToolboxKind;
         std::vector<std::string> all;
         const auto add = [&](ToolboxKind k) {
@@ -10191,7 +10233,9 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
         } else if (chosen == 2) {
             add(ToolboxKind::EqualAngle);
             add(ToolboxKind::UnequalAngle);
-        } else if (chosen >= 5) {
+        } else if (chosen == 7) {
+            for (const auto& each : slotted) all.push_back(ctrl3d::core::fullName(each));
+        } else if (rolled(chosen)) {
             for (const auto& [name, k] : rolledKinds(chosen)) {
                 for (const std::string& each : ctrl3d::core::toolboxSizes(k)) all.push_back(name + (" " + each));
             }
@@ -10202,24 +10246,29 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
     const auto refresh = [=] {
         const int chosen = kind->currentIndex();
         const bool round = chosen == 1 || chosen == 4;
-        form->setRowVisible(flange, chosen >= 5);
-        form->setRowVisible(root, chosen >= 5);
+        form->setRowVisible(flange, rolled(chosen));
+        form->setRowVisible(root, rolled(chosen));
+        for (QWidget* each : {static_cast<QWidget*>(width), static_cast<QWidget*>(height), static_cast<QWidget*>(wall)}) form->setRowVisible(each, chosen != 7);
         turn->setEnabled(!round);
         widthLabel->setText(round ? tr("Diameter:") : tr("Width:"));
         height->setEnabled(!round);
-        wall->setEnabled(chosen <= 2 || chosen >= 5);
+        wall->setEnabled(chosen <= 2 || rolled(chosen));
         const QSignalBlocker quiet(standard);
         standard->clear();
-        standard->addItem(tr("Custom"));
+        if (chosen != 7) standard->addItem(tr("Custom"));
         for (const std::string& each : standards(chosen)) {
             if (standard->findText(QString::fromStdString(each)) < 0) standard->addItem(QString::fromStdString(each));
         }
         standard->setEnabled(standard->count() > 1);
+        if (chosen == 7) standard->setCurrentIndex(std::max(0, standard->findText(QString::fromStdString(had))));
     };
     connect(kind, &QComboBox::currentIndexChanged, &dialog, refresh);
+    // After the sizes are listed: a catalogue's profile is known by its name.
+    connect(kind, &QComboBox::currentIndexChanged, &dialog, revalue);
     connect(standard, &QComboBox::currentIndexChanged, &dialog, [=](int index) {
+        if (kind->currentIndex() == 7) return revalue();
         if (index <= 0) return;
-        if (kind->currentIndex() >= 5) {
+        if (rolled(kind->currentIndex())) {
             const std::string text = standard->itemText(index).toStdString();
             for (const auto& [name, k] : rolledKinds(kind->currentIndex())) {
                 if (text.rfind(name + std::string(" "), 0) != 0) continue;
@@ -10258,8 +10307,8 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
     refresh();
     revalue();
     // The sizes already set, if they are a standard one.
-    for (int i = 1; i < standard->count(); ++i) {
-        if (kind->currentIndex() >= 5) {
+    for (int i = 1; kind->currentIndex() != 7 && i < standard->count(); ++i) {
+        if (rolled(kind->currentIndex())) {
             const std::string text = standard->itemText(i).toStdString();
             bool same = false;
             for (const auto& [name, k] : rolledKinds(kind->currentIndex())) {
@@ -10286,8 +10335,8 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
     // Typing a size by hand makes it custom.
     for (LengthSpin* each : {width, height, wall}) {
         connect(each, &LengthSpin::valueChanged, &dialog, [=] {
-            if (standard->currentIndex() <= 0) return;
-            if (kind->currentIndex() >= 5) {
+            if (standard->currentIndex() <= 0 || kind->currentIndex() == 7) return;
+            if (rolled(kind->currentIndex())) {
                 const QSignalBlocker quiet(standard);
                 standard->setCurrentIndex(0);
                 return;
@@ -10309,6 +10358,17 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     form->addRow(buttons);
     while (dialog.exec() == QDialog::Accepted) {
+        if (kind->currentIndex() == 7) {
+            const auto* found = ctrl3d::core::findSlotted(slotted, standard->currentText().toStdString());
+            if (found == nullptr) continue;
+            params = ctrl3d::core::slottedParams(*found), words = ctrl3d::core::slottedWords(*found);
+            params[ctrl3d::geom::kParamProfile] = 7.0;
+            params[ctrl3d::geom::kParamMiter] = miter->currentIndex();
+            params[ctrl3d::geom::kParamTrim] = trim->isChecked() ? 1.0 : 0.0;
+            params[ctrl3d::geom::kParamTurn] = turn->value();
+            return true;
+        }
+        if (before == 7) params.clear(), words.clear();
         ctrl3d::core::MemberProfile profile;
         profile.kind = static_cast<ctrl3d::core::MemberKind>(kind->currentIndex());
         profile.width = width->value();
@@ -10329,7 +10389,7 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
         params[ctrl3d::geom::kParamMiter] = miter->currentIndex();
         params[ctrl3d::geom::kParamTrim] = trim->isChecked() ? 1.0 : 0.0;
         params[ctrl3d::geom::kParamTurn] = turn->isEnabled() ? turn->value() : 0.0;
-        if (kind->currentIndex() >= 5) {
+        if (rolled(kind->currentIndex())) {
             params[ctrl3d::geom::kParamFlange] = profile.flange;
             params[ctrl3d::geom::kParamRoot] = profile.root;
         }
@@ -10377,7 +10437,8 @@ void MainWindow::addStructuralMember() {
         return;
     }
     std::map<std::string, double> params;
-    if (!askMember(params)) {
+    std::string words;
+    if (!askMember(params, words)) {
         return;
     }
     if (m_activeSketch != 0) {
@@ -10388,6 +10449,7 @@ void MainWindow::addStructuralMember() {
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::StructuralMember, "",
                                                                       std::move(params));
     command->setSketches({sketchId});
+    command->setPath(words);
     ctrl3d::core::AddFeatureCommand* added = command.get();
     m_history.execute(m_document, std::move(command));
     const FeatureId featureId = added->featureId();
@@ -10942,8 +11004,9 @@ void MainWindow::editFeature(QTreeWidgetItem* item) {
     }
     if (feature->type == FeatureType::StructuralMember) {
         std::map<std::string, double> params = feature->params;
-        if (askMember(params)) {
-            execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
+        std::string words = feature->path;
+        if (askMember(params, words)) {
+            execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params), words));
         }
         return;
     }

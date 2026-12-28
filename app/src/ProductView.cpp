@@ -96,8 +96,17 @@ void ProductView::show(const core::Document& model, const QString& file) {
 bool ProductView::showDrive(const core::DriveShape& shape, const QString& maker, const QString& name, double mass) {
     const auto part = core::drivePart(shape, (maker + QLatin1Char(' ') + name).toStdString());
     if (!part) return false;
-    m_robot.clear(), m_shape = shape, m_maker = maker, m_name = name, m_mass = mass;
+    m_robot.clear(), m_slotted.reset(), m_shape = shape, m_maker = maker, m_name = name, m_mass = mass;
     show(*part, fileFor(maker + QLatin1Char(' ') + name, ".ctrl3d"));
+    return true;
+}
+
+bool ProductView::showProfile(const core::SlottedProfile& profile, double length) {
+    const auto part = core::slottedPart(profile, length);
+    if (!part) return false;
+    m_robot.clear(), m_slotted = profile, m_length = length;
+    m_maker = QString::fromStdString(profile.maker), m_name = QString::fromStdString(profile.name), m_mass = core::valuesOf(profile).mass * length / 1000.0;
+    show(*part, fileFor(QString::fromStdString(part->name()), ".ctrl3d"));
     return true;
 }
 
@@ -118,7 +127,7 @@ void ProductView::draw() {
     if (m_robot.isEmpty()) {
         fresh.titleBlock.fields["title"] = m_name.toStdString(), fresh.titleBlock.fields["company"] = m_maker.toStdString();
         if (m_mass > 0.0) fresh.titleBlock.fields["mass"] = core::formatValue(m_mass, -1, fresh.standard) + " kg";
-        sheet = geom::driveDrawing(*m_builder, m_file.toStdString(), m_shape, fresh);
+        sheet = m_slotted ? geom::slottedDrawing(*m_builder, m_file.toStdString(), *m_slotted, m_length, fresh) : geom::driveDrawing(*m_builder, m_file.toStdString(), m_shape, fresh);
     } else {
         const auto robot = io::loadRobot(m_robot.toStdString());
         if (!robot) return;

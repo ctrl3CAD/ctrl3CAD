@@ -338,8 +338,9 @@ private:
 // Replaces all numeric parameters of a feature in one undo step.
 class SetParamsCommand final : public Command {
 public:
-    SetParamsCommand(FeatureId id, std::map<std::string, double> params)
-        : m_id(id), m_params(std::move(params)) {}
+    // 'path': the feature's text too (Feature::path).
+    SetParamsCommand(FeatureId id, std::map<std::string, double> params, std::optional<std::string> path = std::nullopt)
+        : m_id(id), m_params(std::move(params)), m_path(std::move(path)) {}
 
     std::string name() const override { return "Edit feature"; }
     bool redo(Document& document) override;
@@ -349,6 +350,8 @@ private:
     FeatureId m_id;
     std::map<std::string, double> m_params;
     std::map<std::string, double> m_oldParams;
+    std::optional<std::string> m_path;
+    std::string m_oldPath;
 };
 
 // Gives faces of the body a colour of their own, or (colour 0) takes it from them again.

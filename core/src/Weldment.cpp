@@ -91,6 +91,7 @@ const char* memberKindName(MemberKind kind) {
         case MemberKind::RoundBar: return "Round bar";
         case MemberKind::IBeam: return "I beam";
         case MemberKind::Channel: return "Channel (U)";
+        case MemberKind::Slotted: return "Slotted profile";
     }
     return "";
 }
@@ -107,6 +108,16 @@ std::optional<MemberProfile> standardMember(ToolboxKind kind, const std::string&
     return out;
 }
 
+MemberProfile slottedMember(const SlottedProfile& profile, double turn) {
+    MemberProfile out;
+    out.kind = MemberKind::Slotted;
+    out.width = profile.width, out.height = profile.height, out.wall = profile.lip, out.turn = turn;
+    out.slotted = profile;
+    return out;
+}
+
+double massPerMetre(const MemberProfile& profile) { return profile.kind == MemberKind::Slotted ? valuesOf(profile.slotted).mass : 0.0; }
+
 std::string sizeText(const MemberProfile& profile) {
     switch (profile.kind) {
         case MemberKind::RectTube:
@@ -121,6 +132,8 @@ std::string sizeText(const MemberProfile& profile) {
         case MemberKind::IBeam:
         case MemberKind::Channel:
             return number(profile.height) + " x " + number(profile.width) + " x " + number(profile.wall) + " / " + number(profile.flange);
+        case MemberKind::Slotted:
+            return fullName(profile.slotted).empty() ? number(profile.width) + " x " + number(profile.height) : fullName(profile.slotted);
     }
     return {};
 }
@@ -189,6 +202,12 @@ std::optional<Profile> memberSection(const MemberProfile& profile, std::string* 
                 radii.insert(radii.end(), {0, r, r, 0});
             }
             section.outer = roundedLoop(corners, radii);
+            break;
+        }
+        case MemberKind::Slotted: {
+            auto drawn = slottedSection(profile.slotted, error);
+            if (!drawn) return std::nullopt;
+            section = std::move(*drawn);
             break;
         }
     }
@@ -337,7 +356,7 @@ void addToCutList(std::vector<CutRow>& rows, const std::vector<Member>& members,
         for (CutRow& row : rows) {
             if (row.profile.kind == profile.kind && close(row.profile.width, profile.width) &&
                 close(row.profile.height, profile.height) && close(row.profile.wall, profile.wall) &&
-                close(row.profile.flange, profile.flange) &&
+                close(row.profile.flange, profile.flange) && (profile.kind != MemberKind::Slotted || row.profile.slotted == profile.slotted) &&
                 close(row.length, member.length) && close(row.startAngle, first) &&
                 close(row.endAngle, second)) {
                 ++row.count;

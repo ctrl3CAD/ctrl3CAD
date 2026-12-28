@@ -12,6 +12,7 @@ qt_add_executable(ctrl3d
   src/MainWindowFlow.cpp
   src/MainWindowPanel.cpp
   src/MainWindowLinear.cpp
+  src/MainWindowFrame.cpp
   src/MainWindowMotion.cpp
   src/MainWindowSensors.cpp
   src/MainWindowSizing.cpp

@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <set>
 
+#include <nlohmann/json.hpp>
+
 #include "ctrl3d/io/DocumentFile.h"
 
 namespace ctrl3d::io {
@@ -370,6 +372,86 @@ std::optional<AxisMade> makeLinearAxis(const core::Document& assembly, const pip
     made.parts = laid.parts;
     made.properties[piping::kAxisProperty + axis.name] = piping::linearAxisText(axis);
     if (axis.sensors) made.properties[core::sensor::kSensorsProperty + axis.name] = core::sensor::axisSetupText(made.plan.sensorSetup);
+    return made;
+}
+
+std::string profileFrameText(const core::ProfileFrameSpec& spec) {
+    using nlohmann::json;
+    const auto profile = [](const core::SlottedProfile& p) { return json{{"words", core::slottedWords(p)}, {"values", core::slottedParams(p)}}; };
+    json out{{"beam", profile(spec.beam)}, {"width", spec.width}, {"depth", spec.depth}, {"height", spec.height}, {"levels", spec.levels}, {"across", spec.across},
+             {"lowest", spec.lowest}, {"feet", spec.feet}, {"caps", spec.caps}, {"flat", spec.flat}, {"load", spec.load}, {"stock", spec.stock}, {"at", spec.at}};
+    if (spec.post) out["post"] = profile(*spec.post);
+    return out.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+std::optional<core::ProfileFrameSpec> profileFrameFromText(const std::string& text) {
+    using nlohmann::json;
+    // Read from a file: whatever is of another kind than expected makes it no frame.
+    try {
+        const json j = json::parse(text);
+        const auto profile = [](const json& from) { return core::slottedOf(from.at("values").get<std::map<std::string, double>>(), from.at("words").get<std::string>()); };
+        core::ProfileFrameSpec spec;
+        spec.beam = profile(j.at("beam"));
+        if (j.contains("post")) spec.post = profile(j.at("post"));
+        spec.width = j.at("width").get<double>(), spec.depth = j.at("depth").get<double>(), spec.height = j.at("height").get<double>();
+        spec.levels = j.at("levels").get<std::vector<double>>(), spec.across = j.at("across").get<int>(), spec.lowest = j.at("lowest").get<double>();
+        spec.feet = j.at("feet").get<bool>(), spec.caps = j.at("caps").get<bool>(), spec.flat = j.value("flat", false), spec.load = j.at("load").get<double>(), spec.stock = j.at("stock").get<double>();
+        spec.at = j.at("at").get<std::array<double, 3>>();
+        return spec;
+    } catch (const json::exception&) {
+        return std::nullopt;
+    }
+}
+
+std::map<std::string, core::ProfileFrameSpec> profileFramesOf(const core::Document& assembly) {
+    std::map<std::string, core::ProfileFrameSpec> out;
+    const std::string prefix = kProfileFrameProperty;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(prefix, 0) != 0) continue;
+        if (auto spec = profileFrameFromText(value)) out[key.substr(prefix.size())] = std::move(*spec);
+    }
+    return out;
+}
+
+std::optional<FrameMade> makeProfileFrame(const core::Document& assembly, const std::string& name, const core::ProfileFrameSpec& spec,
+                                          const std::string& folder, std::string& error) {
+    if (assembly.type() != core::DocumentType::Assembly) {
+        error = "the open document is not an assembly";
+        return std::nullopt;
+    }
+    if (name.empty() || name.find(':') != std::string::npos || name.find('|') != std::string::npos) {
+        error = "a frame's name is not empty and has no ':' or '|'";
+        return std::nullopt;
+    }
+    for (const char* other : {piping::kRouteProperty, piping::kPanelProperty, piping::kAxisProperty})
+        if (assembly.properties().count(other + name) != 0) {
+            error = "a route, panel or axis is called " + name;
+            return std::nullopt;
+        }
+    FrameMade made;
+    made.plan = core::planProfileFrame(spec);
+    if (!made.plan.problems.empty()) {
+        error = made.plan.problems.front();
+        return std::nullopt;
+    }
+    withoutRoute(assembly, name, made.components, made.mates, made.properties);
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    std::vector<std::string> files;
+    for (const auto& part : made.plan.parts) {
+        files.push_back((std::filesystem::path(folder) / partFileName(part.name)).string());
+        if (!save(part.model, files.back(), error)) return std::nullopt;
+        ++made.parts;
+    }
+    const core::Transform base = core::Transform::translation(spec.at[0], spec.at[1], spec.at[2]);
+    for (const auto& place : made.plan.places) {
+        core::Component component;
+        component.name = name + ": " + place.name;
+        component.path = files[place.part];
+        component.placement = base * place.at;
+        made.components.push_back(std::move(component));
+    }
+    made.properties[kProfileFrameProperty + name] = profileFrameText(spec);
     return made;
 }
 

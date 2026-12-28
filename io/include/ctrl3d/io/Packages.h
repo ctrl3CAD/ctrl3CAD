@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ctrl3d/core/DriveSizing.h"
+#include "ctrl3d/core/SlottedProfile.h"
 
 namespace ctrl3d::io {
 
@@ -29,7 +30,7 @@ struct PackageFile {
 struct Package {
     std::string id, name, maker, version, summary, note, licence, source;
     std::string category;            // "robots": the folder it is in
-    std::string kind;                // "robot", "drives", "parts"
+    std::string kind;                // "robot", "drives", "profiles", "parts"
     std::string preview;             // one of its files, a picture (empty: none)
     std::vector<PackageFact> facts;
     std::vector<std::string> products;  // the names of the products in it, when it holds more than one
@@ -85,5 +86,9 @@ bool removePackage(const std::string& folder, const Package& package, std::strin
 core::DriveCatalogue driveCatalogue(const std::string& folder);
 // Of one package's drives.json; nothing, with 'error', when it is none.
 std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::string* error = nullptr);
+
+// The aluminium profiles of the packages in a folder, and those of one package's profiles.json.
+std::vector<core::SlottedProfile> slottedProfiles(const std::string& folder);
+std::optional<std::vector<core::SlottedProfile>> readProfiles(const std::string& text, std::string* error = nullptr);
 
 }  // namespace ctrl3d::io

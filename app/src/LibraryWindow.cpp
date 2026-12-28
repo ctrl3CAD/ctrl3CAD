@@ -1,6 +1,7 @@
 #include "LibraryWindow.h"
 
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -50,6 +51,7 @@ QString known(const std::string& text) {
         QT_TRANSLATE_NOOP("LibraryWindow", "Motors"),   QT_TRANSLATE_NOOP("LibraryWindow", "Gearboxes"),    QT_TRANSLATE_NOOP("LibraryWindow", "Rated torque"),
         QT_TRANSLATE_NOOP("LibraryWindow", "Ratio"),    QT_TRANSLATE_NOOP("LibraryWindow", "Peak torque"),  QT_TRANSLATE_NOOP("LibraryWindow", "Speed"),
         QT_TRANSLATE_NOOP("LibraryWindow", "Torque"),   QT_TRANSLATE_NOOP("LibraryWindow", "Backlash"),     QT_TRANSLATE_NOOP("LibraryWindow", "Mass"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "profiles"), QT_TRANSLATE_NOOP("LibraryWindow", "Profiles"),     QT_TRANSLATE_NOOP("LibraryWindow", "Module"),       QT_TRANSLATE_NOOP("LibraryWindow", "Slot"),
     };
     for (const char* each : words)
         if (text == each) return LibraryWindow::tr(each);
@@ -124,8 +126,18 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, const Setti
     m_product = new QComboBox(middle);
     m_product->setMaxVisibleItems(24);
     connect(m_product, &QComboBox::currentIndexChanged, this, [this] { showDetails(); });
+    m_length = new QDoubleSpinBox(middle);
+    m_length->setRange(10.0, 6000.0);
+    m_length->setDecimals(1);
+    m_length->setValue(200.0);
+    m_length->setKeyboardTracking(false);
+    m_length->setPrefix(tr("Length") + QStringLiteral(": "));
+    m_length->setSuffix(QStringLiteral(" mm"));
+    m_length->hide();
+    connect(m_length, &QDoubleSpinBox::valueChanged, this, [this] { showDetails(); });
     m_view = new ProductView(settings, std::move(sheet), middle);
     middleLayout->addWidget(m_product);
+    middleLayout->addWidget(m_length);
     middleLayout->addWidget(m_view, 1);
     auto* side = new QWidget(split);
     auto* sideLayout = new QVBoxLayout(side);
@@ -293,7 +305,7 @@ void LibraryWindow::fill() {
             item->setData(Qt::UserRole, q(p->id));
             item->setSizeHint(QSize(0, 72));
             const auto kept = m_pictures.constFind(q(p->id));
-            item->setIcon(kept != m_pictures.constEnd() ? QIcon(onSquare(*kept, 64)) : Icons::get(p->kind == "robot" ? "robot-arm" : p->kind == "drives" ? "drive-sizing" : "cube"));
+            item->setIcon(kept != m_pictures.constEnd() ? QIcon(onSquare(*kept, 64)) : Icons::get(p->kind == "robot" ? "robot-arm" : p->kind == "drives" ? "drive-sizing" : p->kind == "profiles" ? "profile-frame" : "cube"));
             if (q(p->id) == was) m_list->setCurrentItem(item);
         }
         if (m_list->currentItem() == nullptr && m_list->count() > 0) m_list->setCurrentRow(0);
@@ -359,6 +371,15 @@ void LibraryWindow::showDetails() {
         value(tr("Torque"), g.torque, "N·m"), value(tr("Peak torque"), g.peak, "N·m"), value(tr("Efficiency"), g.efficiency * 100.0, "%");
         value(tr("Input speed"), g.speed, "rpm"), value(tr("Highest speed"), g.fastest, "rpm"), value(tr("Inertia"), g.inertia * 1e4, "kg·cm²"), value(tr("Mass"), g.mass, "kg");
     }
+    if (const auto profile = std::find_if(m_profiles.begin(), m_profiles.end(), [&](const auto& each) { return !product.isEmpty() && q(each.name) == product; }); profile != m_profiles.end()) {
+        const ctrl3d::core::SlottedValues v = ctrl3d::core::valuesOf(*profile);
+        if (!profile->number.empty()) row(tr("Part number"), safe(profile->number));
+        if (!profile->line.empty()) row(tr("Product line"), safe(profile->line));
+        row(tr("Slot"), QLocale().toString(profile->slot) + QStringLiteral(" mm · ") + safe(profile->screw));
+        value(QStringLiteral("A"), v.area / 100.0, "cm²"), value(QStringLiteral("Ix"), v.ix / 1e4, "cm⁴"), value(QStringLiteral("Iy"), v.iy / 1e4, "cm⁴"), value(QStringLiteral("It"), v.it / 1e4, "cm⁴");
+        value(tr("Mass"), v.mass, "kg/m");
+        row(tr("Material"), safe(profile->material));
+    }
     if (product.isEmpty()) for (const io::PackageFact& f : p->facts)
         row(known(f.name), (f.value ? QLocale().toString(*f.value, 'g', 6) : q(f.text)).toHtmlEscaped() + (f.unit.empty() ? QString() : QStringLiteral(" ") + (f.unit == "rpm" ? tr("rpm") : safe(f.unit))));
     QString version = safe(p->version);
@@ -392,24 +413,25 @@ QString LibraryWindow::robotFolder(const io::Package& p) const {
     return copy;
 }
 
-// The motors and gearboxes of a package: from this computer, else looked into on the network.
-void LibraryWindow::drives(const io::Package& p) {
+// The motors and gearboxes, or the profiles, of a package: from this computer, else looked into on the network.
+void LibraryWindow::products(const io::Package& p) {
+    const std::string name = p.kind + ".json";
     const QString id = q(p.id) + QLatin1Char(' ') + q(p.version);
     if (m_drivesOf == id) return;
     QByteArray text = m_read.value(id);
     QString of = id;
     const io::PackageState state = io::stateOf(p, m_installed);
     if (text.isEmpty() && state != io::PackageState::Available) {
-        QFile file(m_folder + QLatin1Char('/') + q(p.folder()) + QStringLiteral("/drives.json"));
+        QFile file(m_folder + QLatin1Char('/') + q(p.folder()) + QLatin1Char('/') + q(name));
         if (file.open(QIODevice::ReadOnly)) text = file.readAll();
         if (state == io::PackageState::Newer) of += QStringLiteral(" before");
     }
     // What is not here, or is newer there, is looked into on the network.
     if (text.isEmpty() || of != id) {
-        const auto file = std::find_if(p.files.begin(), p.files.end(), [](const io::PackageFile& f) { return f.path == "drives.json"; });
+        const auto file = std::find_if(p.files.begin(), p.files.end(), [&](const io::PackageFile& f) { return f.path == name; });
         if (file != p.files.end() && file->size <= kMostPicture && !m_asked.contains(id)) {
             m_asked.insert(id);
-            QNetworkReply* reply = get(QStringLiteral("packages/") + q(p.folder()) + QStringLiteral("/drives.json"), file->size);
+            QNetworkReply* reply = get(QStringLiteral("packages/") + q(p.folder()) + QLatin1Char('/') + q(name), file->size);
             connect(reply, &QNetworkReply::finished, this, [this, reply, id, sum = file->sha256] {
                 reply->deleteLater();
                 const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
@@ -422,7 +444,10 @@ void LibraryWindow::drives(const io::Package& p) {
     if (m_drivesOf == of) return;
     m_drives = {};
     m_drivesOf.clear();
-    if (auto read = text.isEmpty() ? std::nullopt : io::readDrives(text.toStdString())) m_drives = std::move(*read), m_drivesOf = of;
+    m_profiles.clear();
+    if (p.kind == "profiles") {
+        if (auto read = text.isEmpty() ? std::nullopt : io::readProfiles(text.toStdString())) m_profiles = std::move(*read), m_drivesOf = of;
+    } else if (auto read = text.isEmpty() ? std::nullopt : io::readDrives(text.toStdString())) m_drives = std::move(*read), m_drivesOf = of;
     m_products = ctrl3d::core::driveProducts(m_drives);
 }
 
@@ -456,7 +481,7 @@ void LibraryWindow::addOwn() {
 void LibraryWindow::showProduct() {
     const io::Package* p = selected();
     if (p == nullptr) {
-        m_product->hide();
+        m_product->hide(), m_length->hide();
         m_view->showPicture({}, {});
         m_shown.clear();
         return;
@@ -466,22 +491,26 @@ void LibraryWindow::showProduct() {
         const auto kept = m_pictures.constFind(q(p->id));
         m_view->showPicture(kept == m_pictures.constEnd() ? QPixmap() : *kept, words);
     };
-    if (p->kind == "drives") {
-        drives(*p);
+    m_length->setVisible(p->kind == "profiles");
+    if (p->kind == "drives" || p->kind == "profiles") {
+        products(*p);
         if (m_product->property("of").toString() != m_drivesOf) {
             const QSignalBlocker quiet(m_product);
             const QString before = m_product->currentText();
             m_product->clear();
             for (const auto& each : m_products) m_product->addItem(q(each.name));
+            for (const auto& each : m_profiles) m_product->addItem(q(each.name));
             m_product->setProperty("of", m_drivesOf);
             m_product->setCurrentIndex(std::max(0, m_product->findText(before)));
             pickProduct();
         }
         m_product->setVisible(m_product->count() > 0);
-        const QString name = m_product->currentText(), key = m_drivesOf + QLatin1Char('/') + name;
+        const QString name = m_product->currentText(), key = m_drivesOf + QLatin1Char('/') + name + (m_profiles.empty() ? QString() : QLatin1Char('/') + QString::number(m_length->value()));
         if (key == m_shown && !m_view->file().isEmpty()) return;
         for (const auto& each : m_products)
             if (q(each.name) == name && m_view->showDrive(each.shape, q(each.maker), name, each.mass)) return void(m_shown = key);
+        for (const auto& each : m_profiles)
+            if (q(each.name) == name && m_view->showProfile(each, m_length->value())) return void(m_shown = key);
         return still(tr("The library does not say how big it is."));
     }
     m_product->hide();

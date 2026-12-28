@@ -383,11 +383,13 @@ bool SetParamsCommand::redo(Document& document) {
     if (feature == nullptr) {
         return false;
     }
-    m_oldParams = feature->params;
+    m_oldParams = feature->params, m_oldPath = feature->path;
+    if (m_path) document.setPath(m_id, *m_path);
     return document.setParams(m_id, m_params);
 }
 
 void SetParamsCommand::undo(Document& document) {
+    if (m_path) document.setPath(m_id, m_oldPath);
     document.setParams(m_id, m_oldParams);
 }
 

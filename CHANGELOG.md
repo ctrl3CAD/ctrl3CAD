@@ -93,10 +93,12 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - ROS: import of URDF and xacro, export of a ROS 2 package, a live link over rosbridge.
 
 ### Library and render
-- Library to Download: robots, motors and gearboxes with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
+- Library to Download: robots, motors, gearboxes and aluminium profiles with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
 - Every product of the library has a 3D model to turn and a drawing with its main dimensions; motors and gearboxes go into an assembly as parts (MCP `library_product`).
 - IEC motors in the library, with feet (B3) or a flange (B5): one motor in the list for each mounting.
 - Drive Sizing chooses from the downloaded motors and gearboxes.
+- 65 aluminium profiles with T-slots by item, Bosch Rexroth, MiniTec and OpenBuilds: a piece of any length with its drawing and section values, and bars of a Structural Member.
+- Aluminium Frame (Weldments tab; MCP `profile_frame`): posts, beams on every level, brackets with screws and T-nuts, feet and caps, with the cut list, the bars to buy, the mass and the sag under load.
 - My parts: parts and bodies of your own in the library, in categories.
 - Render with a choice of lights and backgrounds, a transparent one too, glass, and a better smoothing of the grain.
 

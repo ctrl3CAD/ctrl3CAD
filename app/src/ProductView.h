@@ -7,7 +7,10 @@
 #include <memory>
 
 #include "Settings.h"
+#include <optional>
+
 #include "ctrl3d/core/DriveSizing.h"
+#include "ctrl3d/core/SlottedProfile.h"
 #include "ctrl3d/geom/DrawingModel.h"
 
 class DrawingWidget;
@@ -25,6 +28,8 @@ public:
 
     // A drive by its maker's dimension sheet; false when that says too little.
     bool showDrive(const ctrl3d::core::DriveShape& shape, const QString& maker, const QString& name, double mass);
+    // A piece of an aluminium profile.
+    bool showProfile(const ctrl3d::core::SlottedProfile& profile, double length);
     // A robot out of the folder with its robot.json.
     bool showRobot(const QString& folder);
     // Nothing to turn: a picture and why.
@@ -45,6 +50,7 @@ private:
     QLabel *m_picture, *m_nothing;
     QString m_file, m_robot, m_maker, m_name;
     ctrl3d::core::DriveShape m_shape;
-    double m_mass = 0.0;
+    std::optional<ctrl3d::core::SlottedProfile> m_slotted;
+    double m_mass = 0.0, m_length = 0.0;
     bool m_drawn = false;
 };

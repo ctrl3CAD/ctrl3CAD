@@ -19,6 +19,7 @@
 class ProductView;
 
 class QComboBox;
+class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -62,7 +63,7 @@ private:
     void addOwn();
     void showProduct();                  // the chosen one of the package, to be turned
     QString robotFolder(const ctrl3d::io::Package& package) const;
-    void drives(const ctrl3d::io::Package& package);
+    void products(const ctrl3d::io::Package& package);   // reads its drives or profiles
     void picture(const ctrl3d::io::Package& package, QListWidgetItem* item);
     void picturesInSight();
     void download(const std::vector<const ctrl3d::io::Package*>& packages);
@@ -86,6 +87,8 @@ private:
     QComboBox* m_product;
     ctrl3d::core::DriveCatalogue m_drives;   // of the package that is shown
     std::vector<ctrl3d::core::DriveProduct> m_products;   // of them
+    std::vector<ctrl3d::core::SlottedProfile> m_profiles;
+    QDoubleSpinBox* m_length;                 // of the piece of a profile
     QString m_drivesOf, m_shown;             // whose they are; what the view shows
     QHash<QString, QByteArray> m_read;       // drive packages looked into before they are here
     QTextBrowser* m_details;

@@ -11,6 +11,7 @@
 #include "ctrl3d/core/Cables.h"
 #include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/Piping.h"
+#include "ctrl3d/core/SlottedProfile.h"
 #include "ctrl3d/core/Sensor.h"
 
 namespace ctrl3d::io {
@@ -83,6 +84,23 @@ std::optional<AxisMade> makeLinearAxis(const core::Document& assembly, const cor
 std::vector<core::piping::LinearAxisSpec> linearAxesOf(const core::Document& assembly);
 void withoutLinearAxis(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                        std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
+
+// A frame of aluminium profiles laid out in an assembly (see planProfileFrame): its parts saved into
+// 'folder', placed as components "<name>: <bar>", what it was made of kept in the properties; laying
+// one of the same name replaces it.
+inline constexpr const char* kProfileFrameProperty = "ProfileFrame:";
+struct FrameMade {
+    core::ProfileFramePlan plan;
+    std::vector<core::Component> components;
+    std::vector<core::Mate> mates;
+    std::map<std::string, std::string> properties;
+    int parts = 0;
+};
+std::optional<FrameMade> makeProfileFrame(const core::Document& assembly, const std::string& name, const core::ProfileFrameSpec& spec,
+                                          const std::string& folder, std::string& error);
+std::map<std::string, core::ProfileFrameSpec> profileFramesOf(const core::Document& assembly);
+std::string profileFrameText(const core::ProfileFrameSpec& spec);
+std::optional<core::ProfileFrameSpec> profileFrameFromText(const std::string& text);
 
 // The motion models kept in an assembly; what a component is to the motion model (read from its
 // part's "Motion" property: a Toolbox motor, coupling or gearbox), its tag still to give.
