@@ -547,6 +547,17 @@ bool drawnSign(const std::string& text, std::size_t at, int& sign) {
     return false;
 }
 
+// Its strokes, from and to, in heights of the text.
+std::vector<std::array<double, 4>> signStrokes(int sign) {
+    if (sign == 0) {  // depth: a bar and an arrow down from it
+        return {{0.15, 1.0, 0.75, 1.0}, {0.45, 1.0, 0.45, 0.0}, {0.45, 0.0, 0.2, 0.35}, {0.45, 0.0, 0.7, 0.35}};
+    }
+    if (sign == 1) {  // counterbore: a cup
+        return {{0.1, 0.85, 0.1, 0.1}, {0.1, 0.1, 0.8, 0.1}, {0.8, 0.1, 0.8, 0.85}};
+    }
+    return {{0.05, 0.9, 0.45, 0.05}, {0.45, 0.05, 0.85, 0.9}};  // countersink: a V
+}
+
 void signedLine(Painter& paint, Vec at, const std::string& line, double h, int align) {
     struct Piece {
         std::string text;
@@ -580,18 +591,8 @@ void signedLine(Painter& paint, Vec at, const std::string& line, double h, int a
             continue;
         }
         const auto p = [&](double u, double v) { return Vec{x + u * h, y + v * h}; };
-        if (piece.sign == 0) {  // depth: a bar and an arrow down from it
-            paint.line(p(0.15, 1.0), p(0.75, 1.0));
-            paint.line(p(0.45, 1.0), p(0.45, 0.0));
-            paint.line(p(0.45, 0.0), p(0.2, 0.35));
-            paint.line(p(0.45, 0.0), p(0.7, 0.35));
-        } else if (piece.sign == 1) {  // counterbore: a cup
-            paint.line(p(0.1, 0.85), p(0.1, 0.1));
-            paint.line(p(0.1, 0.1), p(0.8, 0.1));
-            paint.line(p(0.8, 0.1), p(0.8, 0.85));
-        } else {  // countersink: a V
-            paint.line(p(0.05, 0.9), p(0.45, 0.05));
-            paint.line(p(0.45, 0.05), p(0.85, 0.9));
+        for (const auto& stroke : signStrokes(piece.sign)) {
+            paint.line(p(stroke[0], stroke[1]), p(stroke[2], stroke[3]));
         }
         x += signWidth;
     }
@@ -1382,6 +1383,62 @@ void drawDatum(Painter& paint, const core::DrawingStyle& style, const Annotation
     if (length(sub(from, tip)) > tall) {
         paint.line(add(tip, mul(way, tall)), from);
     }
+}
+
+// The signs of holes in the texts of tables, title blocks and the like: the text taken apart, the
+// signs drawn between its pieces.
+void drawSigns(SheetPicture& picture) {
+    if (std::none_of(picture.items.begin(), picture.items.end(), [](const Item& item) { return item.kind == Item::Kind::Text && hasDrawnSign(item.text); })) {
+        return;
+    }
+    std::vector<Item> all;
+    all.reserve(picture.items.size() + 32);
+    for (Item& item : picture.items) {
+        if (item.kind != Item::Kind::Text || item.points.empty() || !hasDrawnSign(item.text)) {
+            all.push_back(std::move(item));
+            continue;
+        }
+        const double h = item.height, a = item.angle * kPi / 180.0;
+        const Vec along{std::cos(a), std::sin(a)}, up = normal(along);
+        Item piece = item;
+        piece.align = 0, piece.valign = 0, piece.text.clear();
+        std::vector<std::pair<std::string, int>> pieces{{std::string(), -1}};
+        double total = 0.0;
+        for (std::size_t i = 0; i < item.text.size();) {
+            int sign = -1;
+            if (drawnSign(item.text, i, sign)) {
+                pieces.push_back({std::string(), sign});
+                pieces.push_back({std::string(), -1});
+                i += 3;
+            } else {
+                pieces.back().first += item.text[i++];
+            }
+        }
+        for (const auto& [words, sign] : pieces) {
+            total += sign >= 0 ? 0.95 * h : setWidth(words, h);
+        }
+        double x = item.align == 2 ? -total : item.align == 1 ? -total / 2.0 : 0.0;
+        const double y = item.valign == 1 ? -h / 2.0 : item.valign == 2 ? -h : 0.0;
+        const auto at = [&](double u, double v) { return add(item.points[0], add(mul(along, x + u * h), mul(up, y + v * h))); };
+        for (const auto& [words, sign] : pieces) {
+            if (sign < 0) {
+                if (!words.empty()) {
+                    piece.points = {at(0.0, 0.0)}, piece.text = words;
+                    all.push_back(piece);
+                }
+                x += setWidth(words, h);
+                continue;
+            }
+            for (const auto& stroke : signStrokes(sign)) {
+                Item line = item;
+                line.kind = Item::Kind::Line, line.pen = Pen::Thin, line.text.clear(), line.angle = 0.0;
+                line.points = {at(stroke[0], stroke[1]), at(stroke[2], stroke[3])};
+                all.push_back(std::move(line));
+            }
+            x += 0.95 * h;
+        }
+    }
+    picture.items = std::move(all);
 }
 
 void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,

@@ -177,6 +177,9 @@ double textWidthOf(const std::string& text, double height);
 // for following the circles a radius or diameter is on).
 void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                      const std::map<core::ViewId, const ProjectedView*>& seen);
+// The signs of holes (depth, counterbore, countersink) in any text of the sheet drawn as lines: no
+// font of the exports has them.
+void drawSigns(SheetPicture& picture);
 
 // A line of a parts list: what a model is made of (an assembly's parts, alike ones together,
 // numbered in the order they come; a part on its own is its one line).

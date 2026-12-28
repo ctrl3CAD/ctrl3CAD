@@ -61,6 +61,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Dimensions that lost their edge after a change of the model are found and put back.
 - Drawings of large assemblies: projections side by side and kept on the disk, a sheet that zooms at once.
 - Greek letters are written properly in PDF; texts on the screen keep their width as in the PDF.
+- The signs of depth, counterbore and countersink are drawn in tables and every other text of a sheet, not only in notes; the exports wrote a question mark for them.
 
 ### Piping and plant
 - Pipes, fittings, flanges, gaskets, bolts, valves, supports and equipment to EN and ASME, with a flange generator.

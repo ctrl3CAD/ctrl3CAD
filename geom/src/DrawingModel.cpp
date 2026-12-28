@@ -3529,6 +3529,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             }
         }
     }
+    drawSigns(picture);
     // The drawing's layers: their colours and widths for what has none of its own, those not
     // shown taken out, those not printed marked.
     if (!drawing.layers.empty()) {

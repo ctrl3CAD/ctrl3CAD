@@ -1039,6 +1039,52 @@ TEST_CASE("Welding symbols: the sides on and under the reference line, ISO with 
     CHECK(weldKindFrom("bevel_y") == WeldKind::BevelY);
 }
 
+TEST_CASE("The signs of holes in a table are drawn, not written") {
+    using ctrl3d::geom::DrawingItem;
+    auto kernel = ctrl3d::geom::createKernel();
+    ctrl3d::geom::DrawingBuilder builder(*kernel, {});
+    Drawing drawing;
+    DrawingTable table;
+    table.id = 1;
+    table.at = {30.0, 40.0};
+    table.widths = {60.0};
+    table.rowHeight = 7.0;
+    table.header = false;
+    // Counterbore, countersink and depth: a cup of 3 strokes, a V of 2, an arrow of 4.
+    table.cells = {{"M6 \xE2\x8C\xB4\xE2\x8C\x80" "11 \xE2\x86\xA7" "6"}, {"\xE2\x8C\xB5" "12"}, {"plain"}};
+    drawing.sheets.front().tables.push_back(table);
+    const auto picture = builder.draw(drawing, 0);
+    std::vector<double> words;
+    int plain = 0, strokes[2] = {0, 0};
+    for (const DrawingItem& item : picture.items) {
+        if (item.layer != "TABLES") {
+            continue;
+        }
+        if (item.kind == DrawingItem::Kind::Text) {
+            for (const char* sign : {"\xE2\x86\xA7", "\xE2\x8C\xB4", "\xE2\x8C\xB5"}) {
+                CHECK(item.text.find(sign) == std::string::npos);
+            }
+            plain += item.text == "plain" ? 1 : 0;
+            if (item.points[0][1] > 54.0) {
+                words.push_back(item.points[0][0]);
+            }
+        } else if (item.kind == DrawingItem::Kind::Line) {
+            const double y = (item.points[0][1] + item.points[1][1]) / 2.0;
+            if (y > 47.0 && y < 61.0) {
+                ++strokes[y > 54.0 ? 0 : 1];
+                CHECK(std::min(item.points[0][0], item.points[1][0]) > 30.0);
+                CHECK(std::max(item.points[0][0], item.points[1][0]) < 90.0);
+            }
+        }
+    }
+    CHECK(plain == 1);
+    CHECK(strokes[0] == 7);
+    CHECK(strokes[1] == 2);
+    REQUIRE(words.size() == 3);  // "M6 ", the diameter, the depth: one after another
+    CHECK(words[0] < words[1]);
+    CHECK(words[1] < words[2]);
+}
+
 TEST_CASE("Dimensions are drawn with filled arrowheads and found by their box") {
     using ctrl3d::geom::DrawingItem;
     ctrl3d::geom::SheetPicture picture;
