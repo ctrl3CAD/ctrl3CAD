@@ -121,6 +121,41 @@ TEST_CASE("An IEC motor with feet or a flange", "[product][drawing]") {
     }
 }
 
+TEST_CASE("A brake motor with a tapped face, its box where the catalogue has it", "[product][drawing]") {
+    const Folder folder("ctrl3d_product_face");
+    // The key's place on the shaft is not said: it lies in the middle.
+    const auto catalogue = io::readDrives(R"({"maker":"Maker","source":"s","motors":[{"name":"63 BRE 5","type":"induction","rated_torque":0.84,"rated_speed":1370,"brake_torque":5,"forms":[{"name":"B14","size":
+        {"shaft":11,"shaft_length":23,"key_width":4,"key_height":4,"key_over":12.5,"key_length":16,"shaft_thread":4,"shaft_thread_depth":10,"frame":123,"body_length":248,"box_height":123,"box_width":89,"box_length":134,"box_from":19,
+         "flange_round":90,"pilot":60,"pilot_height":2.5,"bolt_circle":75,"thread":5,"thread_depth":8}}]}]})");
+    REQUIRE(catalogue);
+    CHECK(catalogue->motors.at(0).brake == 5.0);
+    const auto product = core::driveProducts(*catalogue).at(0);
+    const auto part = core::drivePart(product.shape, product.name);
+    REQUIRE(part);
+    std::string error;
+    const std::string file = (folder.path / "face.ctrl3d").string();
+    REQUIRE(io::save(*part, file, error));
+    const auto kernel = geom::createKernel();
+    geom::DrawingBuilder builder(*kernel, load);
+    const core::Document sheet = geom::driveDrawing(builder, file, product.shape);
+    const auto& notes = sheet.drawing().sheets[0].annotations;
+    CHECK(std::any_of(notes.begin(), notes.end(), [](const core::Annotation& a) { return a.text == "4\xC3\x97 M5 \xC3\x97 8"; }));
+    CHECK(builder.draw(sheet.drawing(), 0).lost.empty());
+    if (!kernel->isExact()) return;
+    const auto built = geom::buildModel(*kernel, *part);
+    CHECK(built.errors.empty());
+    const auto mesh = kernel->tessellate(built.shape);
+    double front = -1e9, back = 1e9, round = -1e9;
+    for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3) {
+        const double x = mesh.positions[i], y = mesh.positions[i + 1], z = mesh.positions[i + 2];
+        if (y > 122.0) front = std::max(front, z), back = std::min(back, z);
+        if (z > 3.0 && z < 22.9) round = std::max(round, std::hypot(x, y));
+    }
+    CHECK(front == Approx(-19.0).margin(0.01));
+    CHECK(back == Approx(-153.0).margin(0.01));
+    CHECK(round == Approx(7.28).margin(0.05));  // the corners of the key
+}
+
 TEST_CASE("A geared motor on feet or behind a flange", "[product][drawing]") {
     const Folder folder("ctrl3d_product_geared");
     const auto catalogue = io::readDrives(kGeared);
@@ -163,6 +198,38 @@ TEST_CASE("A geared motor on feet or behind a flange", "[product][drawing]") {
         CHECK(low[2] == Approx(feet ? -798.0 : -489.0).margin(0.01));
         CHECK(high[2] == Approx(feet ? 120.0 : 70.0).margin(0.01));
     }
+}
+
+TEST_CASE("A flange with eight holes", "[product][drawing]") {
+    const Folder folder("ctrl3d_product_eight");
+    const auto catalogue = io::readDrives(R"({"maker":"Maker","source":"s","motors":[{"name":"225 B5","type":"induction","rated_torque":238,"rated_speed":1485,"size":
+        {"shaft":60,"shaft_length":140,"frame":443,"body_length":742,"flange_round":450,"flange_thickness":20,"pilot":350,"pilot_height":5,"bolt_circle":400,"hole":18,"hole_count":8}}]})");
+    REQUIRE(catalogue);
+    const core::DriveShape shape = catalogue->motors.at(0).shape;
+    CHECK(shape.holes() == 8);
+    CHECK(core::DriveShape{}.holes() == 4);
+    const auto part = core::drivePart(shape, "225 B5");
+    REQUIRE(part);
+    int circles = 0;
+    for (const core::Feature& feature : part->features())
+        if (feature.sketch && feature.sketch->circles.size() == 8) {
+            for (const auto& circle : feature.sketch->circles) {
+                ++circles;
+                CHECK(std::hypot(circle.center.x, circle.center.y) == Approx(200.0));
+                CHECK(std::min(std::abs(circle.center.x), std::abs(circle.center.y)) == Approx(200.0 * std::sin(std::acos(-1.0) / 8.0)));
+            }
+        }
+    CHECK(circles == 8);
+    const auto kernel = geom::createKernel();
+    geom::DrawingBuilder builder(*kernel, load);
+    std::string error;
+    const std::string file = (folder.path / "eight.ctrl3d").string();
+    REQUIRE(io::save(*part, file, error));
+    const core::Document sheet = geom::driveDrawing(builder, file, shape);
+    bool said = false;
+    for (const core::Annotation& each : sheet.drawing().sheets.at(0).annotations) said = said || each.prefix == "8\xC3\x97 ";
+    CHECK(said);
+    CHECK(builder.draw(sheet.drawing(), 0).lost.empty());
 }
 
 TEST_CASE("A geared motor is chosen by its output and takes no other gearbox", "[product]") {

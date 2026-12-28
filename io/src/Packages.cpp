@@ -387,7 +387,7 @@ core::DriveShape shapeOf(const json& product, const json& shared) {
     if (!size->is_object()) return out;
     const std::pair<const char*, double core::DriveShape::*> known[] = {
         {"flange_square", &core::DriveShape::square}, {"flange_corners", &core::DriveShape::corners}, {"flange_thickness", &core::DriveShape::plate},
-        {"pilot", &core::DriveShape::pilot}, {"pilot_height", &core::DriveShape::pilotHeight}, {"bolt_circle", &core::DriveShape::circle}, {"hole", &core::DriveShape::hole},
+        {"pilot", &core::DriveShape::pilot}, {"pilot_height", &core::DriveShape::pilotHeight}, {"bolt_circle", &core::DriveShape::circle}, {"hole", &core::DriveShape::hole}, {"hole_count", &core::DriveShape::holeCount},
         {"thread", &core::DriveShape::thread}, {"thread_depth", &core::DriveShape::threadDepth}, {"shaft", &core::DriveShape::shaft}, {"shaft_length", &core::DriveShape::shaftLength},
         {"collar", &core::DriveShape::collar}, {"collar_length", &core::DriveShape::collarLength}, {"shaft_thread", &core::DriveShape::shaftThread}, {"shaft_thread_depth", &core::DriveShape::shaftThreadDepth},
         {"key_width", &core::DriveShape::keyWidth}, {"key_height", &core::DriveShape::keyHeight}, {"key_length", &core::DriveShape::keyLength}, {"key_end", &core::DriveShape::keyEnd}, {"key_over", &core::DriveShape::keyOver},
@@ -430,7 +430,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             m.speed = numberOf(each, "rated_speed"), m.fastest = numberOf(each, "max_speed");
             m.inertia = numberOf(each, "inertia"), m.mass = numberOf(each, "mass"), m.current = numberOf(each, "stall_current");
             m.geared = textOf(each, "type") == "geared", m.ratio = numberOf(each, "ratio");
-            m.power = numberOf(each, "power"), m.ratedCurrent = numberOf(each, "rated_current");
+            m.power = numberOf(each, "power"), m.ratedCurrent = numberOf(each, "rated_current"), m.brake = numberOf(each, "brake_torque");
             m.shape = shapeOf(each, shared);
             if (const auto forms = each.find("forms"); forms != each.end() && forms->is_array())
                 for (const json& one : *forms)

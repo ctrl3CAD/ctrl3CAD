@@ -102,6 +102,8 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - An imported STEP file that has changed on the disk is read again, without starting the program anew.
 - Parker SMH and NX servo motors with Parker's own 3D models. Dimensions of a drawing hold on to the broken edges of such a model and still say what the maker's dimension sheet does.
 - Geared motors: with feet or a flange, the housing of their gears, the motor behind it and its terminal box at the side, in the model and the drawing. *Drive Sizing* takes them by the torque and the speed of their output. NORD NORDBLOC.1, sizes SK 072 to SK 973, 0.12 to 37 kW.
+- Motors with a tapped face (B14) in the drawing, the torque of their own brake among the values, the terminal box where the catalogue has it. NORD IE3 anew from the current catalogue: 65 motors with 2, 4 and 6 poles, 0.12 to 55 kW, B3, B5 and B14, with and without a brake.
+- Flanges with more than four holes. NORD UNICASE geared motors in the library, SK 02 to SK 103 with two and three stages, 0.12 to 55 kW, with feet or a flange.
 - IEC motors in the library, with feet (B3) or a flange (B5): one motor in the list for each mounting.
 - Drive Sizing chooses from the downloaded motors and gearboxes.
 - 65 aluminium profiles with T-slots by item, Bosch Rexroth, MiniTec and OpenBuilds: a piece of any length with its drawing and section values, and bars of a Structural Member.
