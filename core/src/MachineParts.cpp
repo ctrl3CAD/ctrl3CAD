@@ -834,7 +834,7 @@ const std::vector<MachineKind>& machineKinds() {
                 hexagon(nut, s.d < 11 ? s.d + 3 : s.d * 1.3);
                 extrude(part, std::move(nut), 0.35 * s.d);
                 threadUp(part, s.d, s.pitch, -s.body, -0.45 * s.body);
-                threadUp(part, s.d, s.pitch, -0.45 * s.body + 0.35 * s.d, 0.0);
+                threadUp(part, s.d, s.pitch, -0.45 * s.body + 0.35 * s.d + 1.5 * s.pitch, -s.pitch);
             });
 
         // --- pneumatics: the rod comes out at the top, the front cover's face at y = 0 ---
