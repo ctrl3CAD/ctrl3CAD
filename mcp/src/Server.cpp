@@ -7856,9 +7856,8 @@ struct Server::Impl {
                 const core::DriveShape* shape = nullptr;
                 std::string maker, error;
                 double mass = 0.0;
-                const auto products = core::driveProducts(catalogue);
-                for (const auto& each : products)
-                    if (each.name == name) shape = &each.shape, maker = each.maker, mass = each.mass;
+                const auto product = core::driveProduct(catalogue, name);
+                if (product) shape = &product->shape, maker = product->maker, mass = product->mass;
                 std::optional<core::Document> model;
                 std::optional<core::robot::RobotModel> robot;
                 json out{{"name", name}};

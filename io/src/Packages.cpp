@@ -10,6 +10,7 @@
 #include <iterator>
 #include <set>
 #include <tuple>
+#include <unordered_map>
 
 #include <nlohmann/json.hpp>
 
@@ -400,11 +401,19 @@ core::DriveShape shapeOf(const json& product, const json& shared) {
         {"motor_rise", &core::DriveShape::motorRise}, {"recess", &core::DriveShape::recess}, {"gear_from", &core::DriveShape::gearFrom}, {"gear_depth", &core::DriveShape::gearDepth},
         {"gear_front", &core::DriveShape::gearFront}, {"gear_back", &core::DriveShape::gearBack}, {"motor_length", &core::DriveShape::motorLength}, {"motor_depth", &core::DriveShape::motorDepth},
         {"foot_front", &core::DriveShape::footFront}, {"foot_middle", &core::DriveShape::footMiddle}, {"hole_angle", &core::DriveShape::holeAngle}, {"hole_step", &core::DriveShape::holeStep}, {"bore", &core::DriveShape::bore}, {"bore_length", &core::DriveShape::boreLength},
-        {"arm_hole", &core::DriveShape::armHole}, {"arm_height", &core::DriveShape::armHeight}, {"arm_from", &core::DriveShape::armFrom}, {"arm_width", &core::DriveShape::armWidth}};
+        {"arm_hole", &core::DriveShape::armHole}, {"arm_height", &core::DriveShape::armHeight}, {"arm_from", &core::DriveShape::armFrom}, {"arm_width", &core::DriveShape::armWidth},
+        {"cover", &core::DriveShape::cover}, {"cover_length", &core::DriveShape::coverLength}, {"flange_side", &core::DriveShape::flangeSide}, {"socket", &core::DriveShape::socket}, {"socket_depth", &core::DriveShape::socketDepth},
+        {"side_along", &core::DriveShape::sideAlong}, {"side_up", &core::DriveShape::sideUp}, {"side_hole", &core::DriveShape::sideHole}, {"side_ahead", &core::DriveShape::sideAhead}, {"side_low", &core::DriveShape::sideLow},
+        {"side_width", &core::DriveShape::sideWidth}, {"side_thickness", &core::DriveShape::sideThick}, {"side_length", &core::DriveShape::sideLength}, {"side_height", &core::DriveShape::sideTall},
+        {"fore_length", &core::DriveShape::foreLength}, {"fore_below", &core::DriveShape::foreBelow}, {"fore_above", &core::DriveShape::foreAbove}, {"fore_width", &core::DriveShape::foreWidth}, {"fore_drop", &core::DriveShape::foreDrop},
+        {"fore_side", &core::DriveShape::foreSide}, {"fore_rise", &core::DriveShape::foreRise}, {"fore_front", &core::DriveShape::foreFront}, {"fore_depth", &core::DriveShape::foreDepth}};
     for (const auto& [name, member] : known) {
         const double value = numberOf(*size, name);
         if (value > 0.0 && value < 10000.0) out.*member = value;
     }
+    if (const auto angles = size->find("hole_angles"); angles != size->end() && angles->is_array() && angles->size() <= 24)
+        for (const json& each : *angles)
+            if (each.is_number()) out.holeAngles.push_back(std::clamp(each.get<double>(), -360.0, 360.0));
     if (const auto model = holder->find("model"); model != holder->end() && model->is_object() && plainPath(textOf(*model, "file"))) {
         out.model = textOf(*model, "file");
         for (const auto& [name, to, most] : {std::tuple{"turn", &out.modelTurn, 360.0}, std::tuple{"shift", &out.modelShift, 10000.0}})
@@ -424,7 +433,18 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
     }
     core::DriveCatalogue out;
     const std::string maker = textOf(j, "maker"), source = textOf(j, "source");
-    const json shared = j.value("sizes", json::object());
+    const auto sizes = j.find("sizes");
+    const json none = json::object();
+    const json& shared = sizes != j.end() ? *sizes : none;
+    // A size that many products share is read once.
+    std::unordered_map<std::string, core::DriveShape> read;
+    const auto shapeFor = [&](const json& product) {
+        const auto size = product.find("size");
+        if (size == product.end() || !size->is_string() || product.contains("model")) return shapeOf(product, shared);
+        const auto [at, fresh] = read.try_emplace(size->get<std::string>());
+        if (fresh) at->second = shapeOf(product, shared);
+        return at->second;
+    };
     if (const auto all = j.find("motors"); all != j.end() && all->is_array())
         for (const json& each : *all) {
             if (!each.is_object()) continue;
@@ -435,10 +455,10 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             m.inertia = numberOf(each, "inertia"), m.mass = numberOf(each, "mass"), m.current = numberOf(each, "stall_current");
             m.geared = textOf(each, "type") == "geared", m.ratio = numberOf(each, "ratio");
             m.power = numberOf(each, "power"), m.ratedCurrent = numberOf(each, "rated_current"), m.brake = numberOf(each, "brake_torque");
-            m.shape = shapeOf(each, shared);
+            m.shape = shapeFor(each);
             if (const auto forms = each.find("forms"); forms != each.end() && forms->is_array())
                 for (const json& one : *forms)
-                    if (one.is_object() && !textOf(one, "name").empty()) m.forms.push_back({textOf(one, "name"), shapeOf(one, shared)});
+                    if (one.is_object() && !textOf(one, "name").empty()) m.forms.push_back({textOf(one, "name"), shapeFor(one)});
             if (!m.forms.empty()) m.shape = m.forms.front().second;
             if (!m.name.empty() && m.rated > 0.0) out.motors.push_back(std::move(m));
         }
@@ -449,7 +469,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             g.name = textOf(each, "name"), g.maker = maker, g.source = source;
             g.ratio = numberOf(each, "ratio"), g.torque = numberOf(each, "torque"), g.peak = numberOf(each, "peak_torque"), g.efficiency = numberOf(each, "efficiency", 0.95);
             g.inertia = numberOf(each, "inertia"), g.speed = numberOf(each, "input_speed"), g.fastest = numberOf(each, "max_input_speed"), g.mass = numberOf(each, "mass");
-            g.shape = shapeOf(each, shared);
+            g.shape = shapeFor(each);
             if (!g.name.empty() && g.ratio > 0.0 && g.torque > 0.0 && g.efficiency > 0.0 && g.efficiency <= 1.0) out.gearboxes.push_back(std::move(g));
         }
     return out;
@@ -470,8 +490,8 @@ core::DriveCatalogue driveCatalogue(const std::string& folder) {
                 for (auto& form : motor.forms) placed(form.second);
             }
             for (auto& gearbox : one->gearboxes) placed(gearbox.shape);
-            out.motors.insert(out.motors.end(), one->motors.begin(), one->motors.end());
-            out.gearboxes.insert(out.gearboxes.end(), one->gearboxes.begin(), one->gearboxes.end());
+            std::move(one->motors.begin(), one->motors.end(), std::back_inserter(out.motors));
+            std::move(one->gearboxes.begin(), one->gearboxes.end(), std::back_inserter(out.gearboxes));
         }
     }
     return out;
