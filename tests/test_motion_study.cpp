@@ -115,6 +115,24 @@ TEST_CASE("pictures of a moved assembly and a sequence of them") {
     std::size_t drawn = 0;
     for (const auto p : picture) drawn += p != 0xFFFFFFFFu;
     CHECK(drawn > 50);
+    // A see-through face lets what lies behind it show: between the picture without it and the one with it solid.
+    {
+        geom::Mesh pane = moved;
+        pane.edges.clear();
+        const auto with = [&](std::uint32_t color) {
+            pane.faceColor = {0xFF2060C0u, color};
+            return view::renderPicture(pane, cam, 320, 180, view::Style{});
+        };
+        const auto solid = with(0xFF000000u), half = with(0x80000000u);
+        std::size_t mixed = 0;
+        for (std::size_t i = 0; i < solid.size(); ++i) {
+            if (solid[i] == half[i]) continue;
+            const int dark = solid[i] & 0xFF, light = half[i] & 0xFF;
+            CHECK(std::abs(light - (dark + 255) / 2) <= 2);  // half of it, half of the white paper
+            ++mixed;
+        }
+        CHECK(mixed > 20);
+    }
     const auto before = picture;
     view::drawText(picture, 320, 180, 4, 4, {"T 1.50 S", "-R1 12.5 MM"}, 1);
     CHECK(picture != before);

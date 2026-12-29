@@ -15,7 +15,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 
 ### Parts and the window
 - Colours of single faces: saved, written to STEP, and kept on their face when a later change renumbers the faces.
-- Opacity of parts, 5 to 100 %. Glass and clear plastics among the materials.
+- Opacity of parts, 5 to 100 %. Glass and clear plastics among the materials. Videos of a motion show it too.
 - Properties of parts and assemblies (File > Properties): part number, description, finish, supplier and your own.
 - Features can be dragged to another place in the tree, but not before what they depend on.
 - Several faces can be selected with Shift or Ctrl. Linear patterns can follow the directions of the sketch.
@@ -66,6 +66,8 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Bodies that are only a mesh, robots among them, are drawn in views with their outlines and hidden lines.
 - A view whose exact outlines cannot be worked out is made from the mesh instead of staying empty, and lines that came out far off the body are left out.
 - Dimensions that lost their edge after a change of the model are found and put back.
+- The threads of screws, nuts and holes hidden behind other parts are no longer drawn over them; with the view's hidden lines on they are dashed.
+- Auto Balloons keeps the balloons apart where the sheet's edge cuts their rows and columns off.
 - Drawings of large assemblies: projections side by side and kept on the disk, a sheet that zooms at once.
 - Greek letters are written properly in PDF; texts on the screen keep their width as in the PDF.
 - The signs of depth, counterbore and countersink are drawn in tables and every other text of a sheet, not only in notes; the exports wrote a question mark for them.

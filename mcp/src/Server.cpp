@@ -7899,7 +7899,8 @@ struct Server::Impl {
                         core::study::putAwayHidden(now, document.components());
                         const auto c = io::cameraNow(*cellCamera, document.components(), now);
                         view::CameraView v{c.position, c.target, c.up, c.fieldOfView, width, height, c.nearest, c.farthest};
-                        picture = view::renderCamera(mesh, built.parts, v, partColors(built)).color;
+                        const auto colors = partColors(built);
+                        picture = view::drawSeeThrough(mesh, [&](const geom::Mesh& some) { return view::renderCamera(some, built.parts, v, colors).color; });
                     } else {
                         const double turn = baseTurn + (orbit && line.duration > 0.0 ? sweep * line.frames[k].t / line.duration : 0.0);
                         const auto cam = view::fitCamera(span, width, height, view::isometricRotation(), turn, 0.1);
