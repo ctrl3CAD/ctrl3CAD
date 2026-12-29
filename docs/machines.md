@@ -1,6 +1,6 @@
 # Machine elements
 
-Everything here is on the **Machine** tab. A window shows the list of what can be worked out on the left, its fields in the middle and the result on the right: every value with its formula and standard, every check with how much of the limit is used. Where it makes sense, **Design** finds the smallest size that holds, **Model** makes the assembly with its drawing, and the calculation is saved as a PDF.
+Everything here is on the **Machine** tab. A window shows the list of what can be worked out on the left, its fields in the middle and the result on the right: every value with its formula and standard, every check with how much of the limit is used. Where it makes sense, **Find the Sizes** gives the smallest size that holds, **Create 3D Model and Drawing** makes the assembly, and **Calculation (PDF)** saves the report.
 
 > The calculations follow the standards they name, but they are an aid. Values of bought parts are those usual for the size: the maker's table decides. Whoever puts a machine on the market is responsible for its safety.
 
