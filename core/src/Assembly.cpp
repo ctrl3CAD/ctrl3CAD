@@ -366,6 +366,9 @@ void applyJoints(std::vector<Component>& components, const std::vector<Joint>& g
             for (const Runner::Mark& mark : runner.marks) {
                 if (Component* carried = find(mark.component)) carried->placement = stand * runner.frame * path.place(mark.at);
             }
+            for (const Runner::Still& still : runner.still) {
+                if (Component* lying = find(still.component)) lying->placement = stand * runner.frame * still.place;
+            }
         }
     }
 }
@@ -374,8 +377,10 @@ std::vector<ComponentId> movedBy(const std::vector<Joint>& joints) {
     std::vector<ComponentId> out;
     for (const Joint& joint : joints) {
         out.push_back(joint.moving);
-        for (const Runner& runner : joint.runners)
+        for (const Runner& runner : joint.runners) {
             for (const Runner::Mark& mark : runner.marks) out.push_back(mark.component);
+            for (const Runner::Still& still : runner.still) out.push_back(still.component);
+        }
     }
     return out;
 }
@@ -383,7 +388,7 @@ std::vector<ComponentId> movedBy(const std::vector<Joint>& joints) {
 bool fittedByJoints(const std::vector<Joint>& joints, ComponentId a, ComponentId b) {
     const auto carries = [](const Joint& joint, ComponentId id) {
         return std::any_of(joint.runners.begin(), joint.runners.end(), [&](const Runner& r) {
-            return std::any_of(r.marks.begin(), r.marks.end(), [&](const Runner::Mark& m) { return m.component == id; });
+            return std::any_of(r.still.begin(), r.still.end(), [&](const Runner::Still& s) { return s.component == id; }) || std::any_of(r.marks.begin(), r.marks.end(), [&](const Runner::Mark& m) { return m.component == id; });
         });
     };
     for (const Joint& joint : joints) {

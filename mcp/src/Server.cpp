@@ -28,6 +28,8 @@
 #include "ctrl3d/core/MotionStudy.h"
 #include "ctrl3d/core/GCodeJob.h"
 #include "ctrl3d/core/BeltDrive.h"
+#include "ctrl3d/core/CableCarrier.h"
+#include "ctrl3d/core/LiftChain.h"
 #include "ctrl3d/core/Gear.h"
 #include "ctrl3d/io/ChainFiles.h"
 #include "ctrl3d/io/GearFiles.h"
@@ -7301,7 +7303,8 @@ struct Server::Impl {
                 return out;
             });
         add("chain",
-            "Roller chain drives of ISO 606 (05B to 72B, 04C to 48A, one to three strands). 'list' true: the chains with their "
+            "Roller chain drives of ISO 606 (05B to 72B, 04C to 48A, one to three strands) and conveyor chains of ISO 1977 (M56-P-100: the "
+            "breaking force in kN, the rollers B bush alone, S small, P plain, F flanged, the pitch). 'list' true: the chains with their "
             "dimensions, breaking forces and masses, and the taper bushes. 'sprocket' {chain 08B, strands 1, teeth 19, bore, shaft "
             "bore|keyway|two-keyways|d-flat|double-d|square|hexagon|spline-iso14|spline-din5480, hub none|front|back|both, hub_diameter, "
             "hub_length (0: the usual), bush (a taper bush instead of the bore: 1210 ...), set_screw (M), holes, hole_diameter}: "
@@ -7309,7 +7312,10 @@ struct Server::Impl {
             "driving sprocket), ratio, teeth, driven, chain, strands, american (series A), centre (wished, 0: 40 pitches), links, "
             "application (1 smooth to 2.1 heavy shocks), hours}: what is not given is chosen; the rating with link plate and roller "
             "power, safety, joint pressure, life, wrap, lubrication, exact centre distance and all the chains that would do. "
-            "'layout' {chain, strands, links (0: nearest even), adjust (the wheel moved until the chain closes, -1 the last), along "
+            "'conveyor' {length (mm between the shafts), rise (mm), load (kg/m on it), carried (kg/m of slats going round), chains 2, speed "
+            "(m/s), friction (0: by the rollers), teeth 8, force (0: chosen), rollers P, pitch 100, safety 8, application}: the chain "
+            "of ISO 1977, its pull, power and torque, and its layout. "
+            "'layout' {chain, strands, attachment (1 or 2 holes: K1, K2 on a conveyor chain), every (so many links), links (0: nearest even), adjust (the wheel moved until the chain closes, -1 the last), along "
             "[x, y], wheels [{teeth or diameter (a plain idler), x, y, outside (on the chain's back), and the body's keys as a "
             "sprocket}] counter-clockwise, the first one drives}: any number of wheels; without it the drive's own two, with the "
             "bodies 'small' and 'large'. 'components' [ids or names of sprockets and idlers standing in the open assembly, the driving "
@@ -7317,7 +7323,7 @@ struct Server::Impl {
             "'folder' (parts, a frame, joints that turn every wheel with the first and carry the links, poses to play), or 'insert' "
             "true into the open assembly at 'at' [x, y, z] ('folder' for the parts, needed). 'detail' links (every link moves) or band (one "
             "light body).",
-            objectSchema({{"list", {{"type", "boolean"}}}, {"sprocket", {{"type", "object"}}}, {"drive", {{"type", "object"}}},
+            objectSchema({{"list", {{"type", "boolean"}}}, {"sprocket", {{"type", "object"}}}, {"drive", {{"type", "object"}}}, {"conveyor", {{"type", "object"}}},
                           {"layout", {{"type", "object"}}}, {"small", {{"type", "object"}}}, {"large", {{"type", "object"}}},
                           {"components", {{"type", "array"}}}, {"base", json::object()}, {"adjust", {{"type", "integer"}}}, {"links", {{"type", "integer"}}},
                           {"detail", {{"type", "string"}}}, {"part", {{"type", "string"}}}, {"dxf", {{"type", "string"}}}, {"drawing", {{"type", "string"}}},
@@ -7384,11 +7390,34 @@ struct Server::Impl {
                     out["choices"] = all;
                     if (r.links > 0) layout = ch::layoutOf(r, args.contains("small") ? wheelBodyFrom(args["small"]) : ch::WheelBody{}, args.contains("large") ? wheelBodyFrom(args["large"]) : ch::WheelBody{});
                 }
+                if (args.contains("conveyor")) {
+                    const json& j = args["conveyor"];
+                    ch::Conveyor c;
+                    c.length = j.value("length", c.length), c.rise = j.value("rise", c.rise), c.load = j.value("load", c.load), c.carried = j.value("carried", c.carried);
+                    c.chains = j.value("chains", c.chains), c.speed = j.value("speed", c.speed), c.friction = j.value("friction", c.friction), c.teeth = j.value("teeth", c.teeth);
+                    c.force = j.value("force", c.force), c.pitch = j.value("pitch", c.pitch), c.safety = j.value("safety", c.safety), c.application = j.value("application", c.application);
+                    const std::string rollers = j.value("rollers", std::string(1, c.rollers));
+                    if (rollers.size() != 1) throw ToolError("No rollers " + rollers + " (B, S, P, F)");
+                    c.rollers = rollers[0];
+                    const ch::ConveyorRating r = ch::rate(c);
+                    out["conveyor"] = {{"chain", r.chain}, {"friction", r.friction}, {"pull", r.pull}, {"each", r.each}, {"safety", r.safety}, {"power", r.power}, {"torque", r.torque},
+                                       {"speed", r.speed}, {"joint_pressure", r.pressure}, {"mass", r.mass}, {"problems", r.problems}, {"warnings", r.warnings}};
+                    if (!r.chain.empty()) {
+                        ch::Layout l;
+                        l.chain = r.chain;
+                        ch::Wheel a, b;
+                        a.teeth = b.teeth = c.teeth, a.body = args.contains("small") ? wheelBodyFrom(args["small"]) : ch::WheelBody{}, b.body = args.contains("large") ? wheelBodyFrom(args["large"]) : a.body;
+                        const double flat = std::sqrt(std::max(0.0, c.length * c.length - c.rise * c.rise));
+                        b.x = flat, b.y = c.rise;
+                        l.wheels = {a, b}, l.alongX = l.alongY = 0.0, l.attachment = j.value("attachment", 0), l.every = j.value("every", 2);
+                        layout = l;
+                    }
+                }
                 if (args.contains("layout")) {
                     const json& j = args["layout"];
                     ch::Layout l;
                     l.chain = j.value("chain", layout ? layout->chain : l.chain), l.strands = j.value("strands", layout ? layout->strands : l.strands);
-                    l.links = j.value("links", 0), l.adjust = j.value("adjust", -1);
+                    l.links = j.value("links", 0), l.adjust = j.value("adjust", -1), l.attachment = j.value("attachment", 0), l.every = j.value("every", 2);
                     if (j.contains("along")) l.alongX = j["along"].at(0).get<double>(), l.alongY = j["along"].at(1).get<double>();
                     else l.alongX = l.alongY = 0.0;
                     l.wheels = wheelsFrom(j.at("wheels"));
@@ -7520,6 +7549,84 @@ struct Server::Impl {
                 if (findTimingBelt(fitted.layout.belt)) out["layout"]["width"] = fitted.layout.width, out["layout"]["length_teeth"] = fitted.layout.length;
                 else out["layout"]["belts"] = fitted.layout.belts;
                 writeDrive(args, options, fitted.runner.wheels.empty() ? fitted.problems : std::vector<std::string>{}, [&](const core::chain::BuildOptions& o) { return bt::build(fitted, o); }, "Add belt", out);
+                return out;
+            });
+        add("lift_chain",
+            "Leaf chains that lift over a sheave (ISO 4347: LH0822 to LH3288, once BL, and the light LL0822 to LL4866). 'list' true: "
+            "them all. 'chain' (empty: chosen), 'light', 'load' (N on one chain), 'safety' (5; 10 where people ride), 'sheave' (its "
+            "diameter, 0: five pitches), 'left' and 'right' (how far it hangs on each side, mm), 'body' the sheave's {bore, shaft, hub "
+            "...} as a sprocket in chain. Returns the rating; 'assembly' + 'folder' the sheave with every link, that turns and lifts, or "
+            "'insert' into the open assembly at 'at'.",
+            objectSchema({{"list", {{"type", "boolean"}}}, {"chain", {{"type", "string"}}}, {"light", {{"type", "boolean"}}}, {"load", {{"type", "number"}}}, {"safety", {{"type", "number"}}},
+                          {"sheave", {{"type", "number"}}}, {"left", {{"type", "number"}}}, {"right", {{"type", "number"}}}, {"body", {{"type", "object"}}},
+                          {"assembly", {{"type", "string"}}}, {"folder", {{"type", "string"}}}, {"insert", {{"type", "boolean"}}}, {"at", {{"type", "array"}}}, {"base", json::object()}}),
+            [this](const json& args) {
+                namespace lf = core::lift;
+                json out = json::object();
+                if (args.value("list", false)) {
+                    json all = json::array();
+                    for (const lf::Leaf& c : lf::leaves()) all.push_back({{"chain", c.name}, {"pitch", c.pitch}, {"plate_height", c.height}, {"plate", c.thick}, {"pin", c.pin}, {"lacing", {c.outer, c.inner}}, {"breaking_force", c.strength}, {"mass", c.mass()}});
+                    out["chains"] = all;
+                }
+                lf::Lift l;
+                l.chain = args.value("chain", l.chain), l.light = args.value("light", l.light), l.load = args.value("load", l.load), l.safety = args.value("safety", l.safety);
+                l.sheave = args.value("sheave", l.sheave), l.left = args.value("left", l.left), l.right = args.value("right", l.right);
+                if (args.contains("body")) l.body = wheelBodyFrom(args["body"]);
+                const lf::Rating r = lf::rate(l);
+                out["rating"] = {{"chain", r.chain}, {"sheave", r.sheave}, {"safety", r.safety}, {"joint_pressure", r.pressure}, {"mass", r.mass}, {"links", r.links}, {"travel", r.travel}, {"problems", r.problems}, {"warnings", r.warnings}};
+                writeDrive(args, {}, r.chain.empty() ? r.problems : std::vector<std::string>{}, [&](const core::chain::BuildOptions& o) { return lf::build(l, o); }, "Add lifting chain", out);
+                return out;
+            });
+        add("cable_carrier",
+            "Cable carriers (energy chains) that roll with a sliding joint. 'list' true: the sizes with their widths and bends. 'stroke' "
+            "(mm), 'cables' [{diameter, mass (kg/m), count, bend (0: ten times the diameter)}], 'size' C10 to C80, 'width' (inner), "
+            "'radius' (empty, 0: chosen by the cables), 'offset' (of the fixed end from the stroke's middle), 'speed', 'acceleration': "
+            "the size, the number of links, the length, the room it takes and whether it stands free. 'assembly' + 'folder': a carrier "
+            "with its brackets and a joint for the stroke, 'under' true with the moving end below. 'joint' (id or name of a sliding joint "
+            "of the open assembly) puts it on that axis with its whole travel as the stroke: 'at' [x, y, z] where the moving end is to "
+            "stand now, 'up' [x, y, z] the way from the fixed end to the moving one; 'folder' for the parts. Undoable.",
+            objectSchema({{"list", {{"type", "boolean"}}}, {"stroke", {{"type", "number"}}}, {"cables", {{"type", "array"}}}, {"size", {{"type", "string"}}}, {"width", {{"type", "number"}}},
+                          {"radius", {{"type", "number"}}}, {"offset", {{"type", "number"}}}, {"speed", {{"type", "number"}}}, {"acceleration", {{"type", "number"}}}, {"under", {{"type", "boolean"}}},
+                          {"joint", json::object()}, {"up", {{"type", "array"}}}, {"at", {{"type", "array"}}}, {"assembly", {{"type", "string"}}}, {"folder", {{"type", "string"}}}, {"insert", {{"type", "boolean"}}}, {"base", json::object()}}),
+            [this](const json& args) {
+                namespace cr = core::carrier;
+                json out = json::object();
+                if (args.value("list", false)) {
+                    json all = json::array();
+                    for (const cr::Size& s : cr::sizes()) all.push_back({{"size", s.name}, {"inner_height", s.inside}, {"outer_height", s.outside}, {"pitch", s.pitch}, {"widths", s.widths}, {"radii", s.radii}, {"free_length", s.span}});
+                    out["sizes"] = all;
+                    if (!args.contains("stroke") && !args.contains("joint")) return out;
+                }
+                cr::Need n;
+                n.stroke = args.value("stroke", n.stroke), n.size = args.value("size", n.size), n.width = args.value("width", n.width), n.radius = args.value("radius", n.radius);
+                n.offset = args.value("offset", n.offset), n.speed = args.value("speed", n.speed), n.acceleration = args.value("acceleration", n.acceleration);
+                for (const json& c : args.value("cables", json::array())) {
+                    cr::Cable cable;
+                    cable.diameter = c.value("diameter", cable.diameter), cable.mass = c.value("mass", cable.mass), cable.count = c.value("count", cable.count), cable.bend = c.value("bend", cable.bend);
+                    n.cables.push_back(cable);
+                }
+                cr::Options options;
+                options.under = args.value("under", false);
+                if (args.contains("joint")) {
+                    if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                    const json& j = args["joint"];
+                    for (const core::Joint& each : document.joints())
+                        if ((j.is_number_integer() && each.id == j.get<core::JointId>()) || (j.is_string() && each.name == j.get<std::string>())) options.joint = each;
+                    if (!options.joint) throw ToolError("No joint " + j.dump() + " in the assembly");
+                    n.stroke = std::abs(options.joint->high - options.joint->low);
+                    if (n.stroke <= 0.0 || n.stroke > 1e5) throw ToolError("Give the joint its limits first: the carrier's length follows from the travel");
+                    if (args.contains("at")) options.at = args["at"].get<std::array<double, 3>>();
+                    if (args.contains("up")) options.up = args["up"].get<std::array<double, 3>>();
+                }
+                const cr::Design d = cr::design(n);
+                out["design"] = {{"size", d.size}, {"width", d.width}, {"radius", d.radius}, {"links", d.links}, {"length", d.length}, {"height", d.height}, {"clearance", d.clearance}, {"beyond", d.out},
+                                 {"filling", d.filling}, {"free_length", d.free}, {"allowed_free_length", d.allowed}, {"mass", d.mass}, {"stroke", n.stroke}, {"problems", d.problems}, {"warnings", d.warnings}};
+                json where = args;
+                if (options.joint) where["insert"] = true;
+                writeDrive(where, {}, d.links < 2 ? d.problems : std::vector<std::string>{}, [&](const core::chain::BuildOptions& o) {
+                    options.base = o;
+                    return cr::build(n, options);
+                }, "Add cable carrier", out);
                 return out;
             });
         add("gcode",

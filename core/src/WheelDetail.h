@@ -11,7 +11,7 @@
 namespace ctrl3d::core::chain::detail {
 
 constexpr double kPi = 3.14159265358979323846;
-constexpr int kSprocket = 1, kIdler = 2, kBush = 3, kTimingPulley = 4, kVeePulley = 5, kRoller = 6;
+constexpr int kSprocket = 1, kIdler = 2, kBush = 3, kTimingPulley = 4, kVeePulley = 5, kRoller = 6, kSheave = 7;
 
 std::string number(double v);
 std::string number(double v, int digits);
@@ -55,6 +55,7 @@ struct Making {
     std::uint32_t bandColor = 0;
     std::vector<double> bandAt{0.0};   // beside each other along the axis
     Runner runner;
+    double low = -1e6, high = 1e6;     // how far the first wheel may turn
 };
 Built assemble(const Making& making, const BuildOptions& options);
 

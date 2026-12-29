@@ -34,11 +34,22 @@ struct Size {
     double width[3] = {0, 0, 0};     // b4, over the pins, by the number of strands
     double strength[3] = {0, 0, 0};  // FU, least breaking force, kN
     double mass[3] = {0, 0, 0};      // kg/m
+    // A conveyor chain (ISO 1977) besides: its breaking force as it is named, kN, its rollers, the bush, a
+    // flanged roller's rim, and the K attachments: how far apart the rows of their holes are across the
+    // chain, how high they stand over the pins, the holes.
+    int conveyor = 0;
+    char rollers = 0;         // B the bush alone, S a small roller, P a plain one, F a flanged one
+    double bush = 0.0, flange = 0.0, flangeThick = 0.0;
+    double attachAcross = 0.0, attachHeight = 0.0, attachHole = 0.0;
     bool american() const { return !name.empty() && (name.back() == 'A' || name.back() == 'C'); }
     double bearing(int strands) const { return over * pin * strands; }  // mm2
 };
 const std::vector<Size>& sizes();
-const Size* findSize(const std::string& name);  // "08B", "08B-2" too
+const Size* findSize(const std::string& name);  // "08B", "08B-2" too; "M56-P-100"
+// Conveyor chains of ISO 1977 with solid pins: the breaking force, B S P or F, the pitch.
+std::string conveyorName(int force, char rollers, double pitch);
+const std::vector<int>& conveyorForces();
+std::vector<double> conveyorPitches(int force);
 std::string designation(const Size& size, int strands);  // "08B-2"
 
 // What a wheel's body is like beside its teeth: sprockets, belt pulleys.
@@ -152,6 +163,9 @@ struct Layout {
     int strands = 1;
     std::vector<Wheel> wheels;
     int links = 0;            // 0: the even number nearest to the layout
+    // Attachments on a conveyor chain: K1, K2 with one or two holes on each side, on every so many links.
+    int attachment = 0;
+    int every = 2;
     int adjust = -1;          // the wheel moved until the chain closes (-1: the last); none is moved when it cannot
     double alongX = 1.0, alongY = 0.0;  // which way it moves; both 0: away from the middle of the others
     bool operator==(const Layout&) const = default;
@@ -167,11 +181,37 @@ struct Fitted {
     std::vector<std::string> problems, warnings;
 };
 Fitted fit(const Layout& layout);
+// A conveyor: how hard its chains are pulled and what drives them.
+struct Conveyor {
+    double length = 5000.0;    // between the shafts, along the run, mm
+    double rise = 0.0;         // how much higher the end is, mm
+    double load = 50.0;        // on the run, kg/m
+    double carried = 0.0;      // slats, trays: moving with the chain all round, kg/m
+    int chains = 2;            // side by side
+    double speed = 0.3;        // m/s
+    double friction = 0.0;     // of the chain on its track; 0: by its rollers
+    int teeth = 8;
+    int force = 0;             // the chain; 0: chosen
+    char rollers = 'P';
+    double pitch = 100.0;
+    double safety = 8.0;       // breaking force over the pull
+    double application = 1.2;
+    bool operator==(const Conveyor&) const = default;
+};
+struct ConveyorRating {
+    std::string chain;
+    double friction = 0.0, pull = 0.0, each = 0.0, safety = 0.0;  // N: all chains, one of them with the application factor
+    double power = 0.0, torque = 0.0, speed = 0.0;  // at the shaft: kW, N·m, rpm
+    double pressure = 0.0, mass = 0.0;  // in the joints N/mm2; one chain, kg/m
+    std::vector<std::string> problems, warnings;
+    bool ok() const { return problems.empty(); }
+};
+ConveyorRating rate(const Conveyor& conveyor);
 Layout layoutOf(const Rating& rating, const WheelBody& small = {}, const WheelBody& large = {});
 
 // The links: pin to pin along +X, their middle at z = 0. A connecting link is an outer one with a clip.
-Document innerLink(const Size& size, int strands);
-Document outerLink(const Size& size, int strands, bool connecting = false);
+Document innerLink(const Size& size, int strands, int attachment = 0);
+Document outerLink(const Size& size, int strands, bool connecting = false, int attachment = 0);
 // A link that is an inner one at its beginning and an outer one at its end: what an odd number needs.
 Document crankedLink(const Size& size, int strands);
 // A taper bush, its large end at z = 0, for a shaft with a keyway.

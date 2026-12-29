@@ -74,6 +74,8 @@ add_library(ctrl3d_core STATIC
   src/Gear.cpp
   src/ChainDrive.cpp
   src/BeltDrive.cpp
+  src/LiftChain.cpp
+  src/CableCarrier.cpp
   src/GCodeJob.cpp
   src/Robot.cpp
   src/RobotProgram.cpp

@@ -1232,6 +1232,7 @@ std::string toJson(const Document& document) {
                 }
                 for (const auto& w : runner.wheels) path["wheels"].push_back({{"x", w.x}, {"y", w.y}, {"radius", w.radius}, {"outside", w.outside}});
                 for (const auto& mark : runner.marks) path["marks"].push_back({mark.component, mark.at});
+                for (const auto& still : runner.still) path["still"].push_back({{"component", still.component}, {"place", still.place.m}});
                 item["runners"].push_back(std::move(path));
             }
             joints.push_back(std::move(item));
@@ -1453,6 +1454,11 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                     runner.under = path.value("under", false);
                     for (const json& w : path.value("wheels", json::array())) runner.wheels.push_back({w.value("x", 0.0), w.value("y", 0.0), w.value("radius", 0.0), w.value("outside", false)});
                     for (const json& mark : path.value("marks", json::array())) runner.marks.push_back({mark.at(0).get<core::ComponentId>(), mark.at(1).get<double>()});
+                    for (const json& still : path.value("still", json::array())) {
+                        core::Runner::Still one;
+                        one.component = still.at("component").get<core::ComponentId>(), one.place.m = still.at("place").get<std::array<double, 12>>();
+                        runner.still.push_back(one);
+                    }
                     joint.runners.push_back(std::move(runner));
                 }
                 joints.push_back(std::move(joint));

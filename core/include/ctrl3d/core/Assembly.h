@@ -152,6 +152,13 @@ struct Runner {
     Transform frame;
     double scale = 1.0;
     std::vector<Mark> marks;  // a component's own +X goes along the path, its +Y to the left of it
+    // What lies round the wheels without running (a belt drawn in one piece), in the runner's frame.
+    struct Still {
+        ComponentId component = 0;
+        Transform place;
+        bool operator==(const Still&) const = default;
+    };
+    std::vector<Still> still;
 
     bool operator==(const Runner&) const = default;
 };

@@ -174,7 +174,10 @@ bool Document::removeComponent(ComponentId id) {
     // Its joints go with it.
     std::erase_if(m_joints, [id](const Joint& joint) { return joint.base == id || joint.moving == id; });
     for (Joint& joint : m_joints)
-        for (Runner& runner : joint.runners) std::erase_if(runner.marks, [id](const Runner::Mark& mark) { return mark.component == id; });
+        for (Runner& runner : joint.runners) {
+            std::erase_if(runner.marks, [id](const Runner::Mark& mark) { return mark.component == id; });
+            std::erase_if(runner.still, [id](const Runner::Still& still) { return still.component == id; });
+        }
     m_modified = true;
     return true;
 }
