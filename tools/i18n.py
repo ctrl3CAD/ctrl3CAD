@@ -19,6 +19,8 @@ TABLES = ROOT / "app" / "resources" / "i18n"
 
 # tr(, FIELD( or QT_TRANSLATE_NOOP("Context", followed by one or more string literals.
 START = re.compile(r'\b(?:tr\(|FIELD\(|QT_TR_NOOP\(|QT_TRANSLATE_NOOP\(\s*"[^"]*"\s*,)\s*')
+# The names of the toolbox's machine parts: add(K::Kind, "id", "Name", ... in core/src/MachineParts.cpp.
+NAMED = re.compile(r'\b(?:add|bearing)\(K::\w+, "\w+", "([^"]+)"')
 LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"\s*')
 ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
 
@@ -44,6 +46,9 @@ def texts():
                 text = "".join(parts)
                 if text not in found:
                     found.append(text)
+    for name in NAMED.findall((ROOT / "core" / "src" / "MachineParts.cpp").read_text(encoding="utf-8")):
+        if name not in found:
+            found.append(name)
     return found
 
 

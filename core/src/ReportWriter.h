@@ -49,7 +49,12 @@ inline std::string fill(std::string text, const std::vector<std::string>& with) 
     return text;
 }
 
-inline std::string nameOf(ToolboxKind kind, const std::string& size) { return toolboxDesignation(Standard::Iso, kind, size, 0.0); }
+// Without the length of a kind that comes in lengths.
+inline std::string nameOf(ToolboxKind kind, const std::string& size) {
+    std::string name = toolboxDesignation(Standard::Iso, kind, size, 0.0);
+    if (const std::string none = " x 0"; name.size() > none.size() && name.compare(name.size() - none.size(), none.size(), none) == 0 && size.rfind(none) == std::string::npos) name.resize(name.size() - none.size());
+    return name;
+}
 
 // With a capital: Latin letters of the languages the window speaks.
 inline std::string capital(std::string text) {

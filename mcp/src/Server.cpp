@@ -3634,7 +3634,8 @@ struct Server::Impl {
 
         addRender();
         addToolbox();
-        addSteelStudies();
+        addSteelStudies(core::steelStudies, false);
+        addSteelStudies(core::machineStudies, true);
         registerPipingTools();
         addDrawings();
 
@@ -4765,15 +4766,15 @@ struct Server::Impl {
 
     // ---- Piping ---------------------------------------------------------------------------
 
-    // The checks of a steel structure, each a tool made of its own list of fields.
-    void addSteelStudies() {
-        for (const auto& made : core::steelStudies()) {
+    // The checks of a steel structure and of machine elements, each a tool made of its own list of fields.
+    void addSteelStudies(std::vector<std::unique_ptr<core::SteelStudy>> (*studies)(), bool machine) {
+        for (const auto& made : studies()) {
             json properties = {{"report", {{"type", "string"}}}, {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}};
             std::string about = made->about();
-            about += " Fields left out keep the value given in brackets; mm, kN, kN·m, kN/m².";
+            about += machine ? " Fields left out keep the value given in brackets; units with each." : " Fields left out keep the value given in brackets; mm, kN, kN·m, kN/m².";
             if (made->canDesign()) {
                 properties["design"] = {{"type", "boolean"}};
-                about += " 'design' true finds the lightest sizes that carry it first and answers with them in 'fields'.";
+                about += machine ? " 'design' true finds the smallest sizes that do it first and answers with them in 'fields'." : " 'design' true finds the lightest sizes that carry it first and answers with them in 'fields'.";
             }
             if (made->hasModel()) {
                 properties["model_folder"] = {{"type", "string"}};
@@ -4783,11 +4784,17 @@ struct Server::Impl {
                 properties["prices"] = {{"type", "object"}};
                 about += " 'model_folder' writes it as solids with a drawing and the calculation; with 'nc' true also an NC file (DSTV *.nc1) of every bar and plate for the saw, the drill line and the plate cutter.";
             }
-            if (made->hasModel()) {
+            if (made->hasModel() && machine) {
+                about += " 'bill' (a path *.xlsx, or \"\" for the answer alone) counts and prices its parts as the steel tools do.";
+            } else if (made->hasModel()) {
                 std::string kinds;
                 for (const core::BillKind& each : core::billKinds()) kinds += (kinds.empty() ? "" : ", ") + std::string(each.id) + " (" + each.unit + ")";
                 about += " 'bill' (a path *.xlsx, or \"\" for the answer alone) counts what the structure takes and costs: bars cut out of the 'stock' [mm...] lengths they are sold in (each profile in the one that wastes least), plates, bolts, cladding, concrete, reinforcement, work, by 'prices' of a unit {" + kinds +
                          "; vat %, stock [mm], plates_waste %, coating 0 none 1 paint 2 galvanizing, currency}: none are known, give them.";
+            }
+            if (made->takesDrives()) {
+                properties["packages"] = {{"type", "string"}};
+                about += " Its geared motor comes from the packages of the library that are installed ('packages': another folder of them); without them the power, torque and speed it needs are given alone.";
             }
             if (made->hasStructure()) {
                 properties["structure"] = {{"type", "string"}};
@@ -4814,20 +4821,21 @@ struct Server::Impl {
                         break;
                     }
                     case core::SteelField::Kind::Text: one = {{"type", "string"}, {"enum", f.options}}; break;
-                    case core::SteelField::Kind::Numbers: one = {{"type", "string"}}; words += ", " + f.unit + "; empty: all the same"; break;
+                    case core::SteelField::Kind::Numbers: one = {{"type", "string"}}; words += ", " + f.unit + (machine ? "; \"25 30 2x40\"" : "; empty: all the same"); break;
                     case core::SteelField::Kind::Profile: one = {{"type", "string"}}; words += ", a profile as toolbox names it"; break;
                 }
                 one["description"] = words + " [" + core::fieldText(f) + "]";
                 properties[f.id] = std::move(one);
                 about += " " + f.id;
             }
-            add(made->id(), about, objectSchema(std::move(properties)), [this, id = std::string(made->id())](const json& args) {
+            add(made->id(), about, objectSchema(std::move(properties)), [this, studies, id = std::string(made->id())](const json& args) {
                 // Each call starts from the usual values.
                 std::unique_ptr<core::SteelStudy> study;
-                for (auto& each : core::steelStudies())
+                for (auto& each : studies())
                     if (id == each->id()) study = std::move(each);
+                if (study->takesDrives()) study->useDrives([folder = packagesFolder(args)] { return io::driveCatalogue(folder); });
                 // A misspelt field would leave its usual value in the calculation without a word.
-                std::set<std::string> known = {"report", "project", "author", "design", "model_folder", "drawing", "nc", "bill", "prices", "structure"};
+                std::set<std::string> known = {"report", "project", "author", "design", "model_folder", "drawing", "nc", "bill", "prices", "structure", "packages"};
                 for (const core::SteelField& f : study->fields()) known.insert(f.id);
                 for (const auto& [name, value] : args.items())
                     if (!known.contains(name)) throw ParamError("'" + name + "' is no field of this tool");

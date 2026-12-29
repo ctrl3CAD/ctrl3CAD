@@ -18,6 +18,7 @@ add_library(ctrl3d_core STATIC
   src/DriveSizing.cpp
   src/DrivePart.cpp
   src/Toolbox.cpp
+  src/MachineParts.cpp
   src/SteelJoint.cpp
   src/SteelJointModel.cpp
   src/JointReport.cpp
@@ -49,6 +50,12 @@ add_library(ctrl3d_core STATIC
   src/SteelPartModels.cpp
   src/SteelStudies.cpp
   src/StructuralModel.cpp
+  src/StudyMachine.cpp
+  src/StudyShaft.cpp
+  src/StudyJoining.cpp
+  src/StudyMoving.cpp
+  src/StudyGuard.cpp
+  src/StudyConveyor.cpp
   src/StudyParts.cpp
   src/StudyHall.cpp
   src/Piping.cpp

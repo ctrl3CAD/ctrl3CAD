@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ctrl3d/core/Bill.h"
+#include "ctrl3d/core/DriveSizing.h"
 #include "ctrl3d/core/JointReport.h"
 #include "ctrl3d/core/SteelJointModel.h"
 #include "ctrl3d/core/StructuralModel.h"
@@ -58,10 +59,15 @@ public:
     virtual std::optional<StructuralModel> structure(std::string* error = nullptr);
     // What the bill of its model needs that the model does not hold (a slab's mesh, a fire's paint).
     virtual std::vector<BillLine> bill() { return {}; }
+    // Where the geared motors it chooses from are read when it needs them: the makers' of the library.
+    virtual bool takesDrives() const { return false; }
+    virtual void useDrives(std::function<DriveCatalogue()>) {}
     // Finds sizes that carry it; false when none do.
     virtual bool canDesign() const { return false; }
     virtual bool design() { return false; }
 };
 std::vector<std::unique_ptr<SteelStudy>> steelStudies();
+// The same for machine elements: shafts, bearings, joints, springs, cylinders, fences, conveyors.
+std::vector<std::unique_ptr<SteelStudy>> machineStudies();
 
 }  // namespace ctrl3d::core

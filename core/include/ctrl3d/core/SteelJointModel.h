@@ -46,6 +46,7 @@ struct JointDimension {
     // its left (or, 'before', its right).
     bool aligned = false;
     double off = 0.0;
+    std::string prefix{}, fit{};  // "⌀" before the values, "k6" after them
 };
 struct JointAngle {
     std::array<Vec3d, 2> a, b;  // two lines
@@ -70,9 +71,9 @@ struct JointOutline {
 struct JointView {
     std::string from;           // a named orientation; all but the first lie projected from it
     bool hiddenLines = false;
-    std::vector<JointDimension> dimensions;
-    std::vector<JointWeld> welds;
-    std::vector<JointCallout> callouts;
+    std::vector<JointDimension> dimensions{};
+    std::vector<JointWeld> welds{};
+    std::vector<JointCallout> callouts{};
     std::vector<JointAngle> angles{};
     std::vector<std::array<Vec3d, 2>> axes{};  // centre lines
     std::vector<JointOutline> outlines{};
@@ -89,6 +90,7 @@ struct JointModel {
     std::string name;
     std::vector<JointPart> parts;
     std::vector<JointView> views;
+    bool small = false;         // a machine element: up to full size on its sheet
     bool large = false;         // a whole bay: a smaller scale, its details beside it
     std::string bars = "bars";
     std::string plates = "plates";  // what the drawing's sheet of loose plates is called

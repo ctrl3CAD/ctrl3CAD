@@ -341,6 +341,12 @@ public:
                         double /*pitch*/, double /*from*/, double /*to*/) {
         return {};
     }
+    // A round wire wound about an axis: 'path' says how high along the axis it stands after how many
+    // radians, at 'radius' from it. A spring. Null when the kernel cannot do it.
+    virtual Shape coil(const std::array<double, 3>& /*origin*/, const std::array<double, 3>& /*axis*/, const std::array<double, 3>& /*side*/,
+                       double /*radius*/, double /*wire*/, const std::vector<std::array<double, 2>>& /*path*/) {
+        return {};
+    }
     // Where two solids lie on each other: the edges round the places their faces share, each as
     // points with, at every one, the normal of the shared face and the way out of the shared
     // place along it (square to the edge). Edges round an opening in such a place count too.

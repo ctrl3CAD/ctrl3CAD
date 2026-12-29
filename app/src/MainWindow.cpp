@@ -1034,6 +1034,24 @@ QWidget* MainWindow::buildRibbon() {
     connect(steelAction, &QAction::triggered, this, &MainWindow::showSteelStructures);
     weldments->addAction(steelAction);
 
+    QToolBar* machine = addRibbonTab(tr("Machine"));
+    const auto machineAction = [&](const char* id, const char* icon, const QString& name, const QString& tip, const char* study) {
+        QAction* action = makeAction(id, icon, name, tip);
+        connect(action, &QAction::triggered, this, [this, study] { showMachineElements(QLatin1String(study)); });
+        machine->addAction(action);
+    };
+    machineAction("machine-shaft", "shaft", tr("Shaft"), tr("A stepped shaft on its bearings: stresses, fatigue by DIN 743, deflection, critical speed; its model and drawing"), "shaft");
+    machineAction("machine-bearing", "bearing", tr("Bearing Life"), tr("Rolling bearings by ISO 281, the smallest that lasts"), "bearing_life");
+    machineAction("machine-joint", "shaft-key", tr("Shaft and Hub"), tr("Keys, press fits, splines, clamping elements, couplings"), "key_joint");
+    machineAction("machine-bolt", "bolt-preload", tr("Preloaded Bolt"), tr("A tightened bolt by VDI 2230: tightening torque, clamping force, stresses"), "preloaded_bolt");
+    machineAction("machine-spring", "spring", tr("Springs"), tr("Compression and disc springs, gas springs of a lid, shock absorbers"), "compression_spring");
+    machineAction("machine-cylinder", "cylinder-air", tr("Pneumatics"), tr("Cylinders by force, buckling, time and air; grippers and suction cups"), "pneumatic_cylinder");
+    machine->addSeparator();
+    machineAction("machine-conveyor", "conveyor", tr("Conveyor"), tr("Belt, roller and chain conveyors from length, width, load and speed, with a geared motor from the library"), "conveyor");
+    machineAction("machine-fence", "fence", tr("Machine Fence"), tr("Posts, mesh panels and doors round a machine, held against ISO 13857"), "machine_fence");
+    machineAction("machine-distance", "safety-distance", tr("Safety Distance"), tr("How far a hazard has to be from a fence, a light curtain or a door (ISO 13857, ISO 13855)"), "safety_distance");
+    machineAction("machine-tolerance", "tolerance-chain", tr("Tolerance Chain"), tr("The gap that is left when parts go together, worst case and statistical"), "tolerance_chain");
+
     QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
     evaluate->addAction(m_dimensionAction);  // outside a sketch it measures the model
     // Its key works on every tab, not only where its button is on show.
@@ -1236,6 +1254,11 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::StepperMotor:     return MainWindow::tr("Stepper motor NEMA");
         case ToolboxKind::ServoMotor:       return MainWindow::tr("Servo motor");
         case ToolboxKind::PlanetaryGearbox: return MainWindow::tr("Planetary gearbox");
+        default: break;
+    }
+    // The parts of machines carry their names (core/src/MachineParts.cpp).
+    for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
+        if (entry.kind == kind) return QCoreApplication::translate("Toolbox", entry.name);
     }
     return {};
 }
@@ -1253,18 +1276,34 @@ QString toolboxGroupName(ctrl3d::core::ToolboxGroup group) {
         case ToolboxGroup::Profiles: return MainWindow::tr("Profiles (sketch to extrude)");
         case ToolboxGroup::Motors:   return MainWindow::tr("Motors");
         case ToolboxGroup::Gearboxes: return MainWindow::tr("Gearboxes");
+        case ToolboxGroup::ShaftParts: return MainWindow::tr("On the shaft");
+        case ToolboxGroup::Seals:    return MainWindow::tr("Seals");
+        case ToolboxGroup::Springs:  return MainWindow::tr("Springs and dampers");
+        case ToolboxGroup::Cylinders: return MainWindow::tr("Pneumatic cylinders");
+        case ToolboxGroup::Handling: return MainWindow::tr("Grippers and suction cups");
+        case ToolboxGroup::Fixtures: return MainWindow::tr("Clamping and lifting");
+        case ToolboxGroup::Handles:  return MainWindow::tr("Handles and hinges");
+        case ToolboxGroup::Feet:     return MainWindow::tr("Feet, castors and buffers");
     }
     return {};
 }
 
 // The chapters of the library, each holding one or more groups.
-enum class LibraryChapter { Fasteners, Bearings, Profiles, Drives };
+enum class LibraryChapter { Fasteners, Bearings, Profiles, Drives, Pneumatics, Machine };
 
 LibraryChapter chapterOf(ctrl3d::core::ToolboxGroup group) {
     using ctrl3d::core::ToolboxGroup;
     switch (group) {
         case ToolboxGroup::Bearings:
-        case ToolboxGroup::Units:    return LibraryChapter::Bearings;
+        case ToolboxGroup::Units:
+        case ToolboxGroup::ShaftParts:
+        case ToolboxGroup::Seals:    return LibraryChapter::Bearings;
+        case ToolboxGroup::Cylinders:
+        case ToolboxGroup::Handling: return LibraryChapter::Pneumatics;
+        case ToolboxGroup::Springs:
+        case ToolboxGroup::Fixtures:
+        case ToolboxGroup::Handles:
+        case ToolboxGroup::Feet:     return LibraryChapter::Machine;
         case ToolboxGroup::Profiles: return LibraryChapter::Profiles;
         case ToolboxGroup::Motors:
         case ToolboxGroup::Gearboxes: return LibraryChapter::Drives;
@@ -1275,9 +1314,11 @@ LibraryChapter chapterOf(ctrl3d::core::ToolboxGroup group) {
 QString chapterName(LibraryChapter chapter) {
     switch (chapter) {
         case LibraryChapter::Fasteners: return MainWindow::tr("Fasteners");
-        case LibraryChapter::Bearings:  return MainWindow::tr("Bearings and units");
+        case LibraryChapter::Bearings:  return MainWindow::tr("Bearings and shafts");
         case LibraryChapter::Profiles:  return MainWindow::tr("Structural profiles (sketch to extrude)");
         case LibraryChapter::Drives:    return MainWindow::tr("Drives");
+        case LibraryChapter::Pneumatics: return MainWindow::tr("Pneumatics");
+        case LibraryChapter::Machine:   return MainWindow::tr("Machine elements");
     }
     return {};
 }

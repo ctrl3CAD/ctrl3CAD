@@ -72,6 +72,7 @@ void annotate(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index
                     each.points = {points[n], points[n + 1]};
                     each.place = {(points[n].x + points[n + 1].x) / 2.0 - dy / length * aside,
                                   (points[n].y + points[n + 1].y) / 2.0 + dx / length * aside};
+                    each.prefix = dimension.prefix;
                     put(std::move(each));
                 }
                 continue;
@@ -87,6 +88,8 @@ void annotate(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index
             const core::Point2 place = {dimension.before ? from.x - out : to.x + out, dimension.before ? from.y - out : to.y + out};
             auto chain = core::dimensionSet(true, dimension.vertical, points, place, 8.0 / k);
             for (std::size_t n = 0; n < chain.size(); ++n) {
+                chain[n].prefix = dimension.prefix;
+                if (!dimension.fit.empty()) chain[n].tolerance = core::ToleranceKind::Fit, chain[n].fit = dimension.fit;
                 // A value wider than its span goes outside the chain when it is at an end of it.
                 const auto along = [&](const core::Point2& p) { return dimension.vertical ? p.y : p.x; };
                 const double a = along(chain[n].points[0]), b = along(chain[n].points[1]);
@@ -95,6 +98,8 @@ void annotate(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index
                     const double beyond = (arrow + 3.0 + width / 2.0) / k;
                     (dimension.vertical ? chain[n].place.y : chain[n].place.x) = n + 1 == chain.size() ? b + beyond : a - beyond;
                 }
+                // Of one that lies across its own body, a shaft's diameter, the value stands off the centre line.
+                if (dimension.near && dimension.row < 0 && (b - a) * k > 2.6 * width) (dimension.vertical ? chain[n].place.y : chain[n].place.x) = a + 0.76 * (b - a);
                 put(std::move(chain[n]));
             }
         }
@@ -476,7 +481,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& giv
     };
     // A single block with its bars is no hall.
     const std::vector<Paper> closer = {{SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A1, 50.0}, {SheetFormat::A1, 100.0}};
-    fit(0, model.large && model.apart && stands < 12 ? closer : model.large ? bays : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}}, [&] {
+    fit(0, model.large && model.apart && stands < 12 ? closer : model.large ? bays : model.small ? std::vector<Paper>{{SheetFormat::A3, 1.0}, {SheetFormat::A3, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A1, 20.0}} : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}}, [&] {
         annotate(builder, drawing, 0, model.views);
         core::Sheet& sheet = drawing.sheets[0];
         for (std::size_t i = 0; i < model.views.size() && i < sheet.views.size(); ++i) {

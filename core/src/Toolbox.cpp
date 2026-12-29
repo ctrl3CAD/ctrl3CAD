@@ -8,7 +8,10 @@
 #include <tuple>
 #include <utility>
 
+#include "ToolboxParts.h"
+
 namespace ctrl3d::core {
+using namespace toolbox;
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
@@ -46,6 +49,12 @@ const std::vector<Metric>& metric() {
         {16, 2.0, 24, 24, 10.0, 14.8, 13.0, 24, 14, 8.0, 30, 7.5, 10, 5.3, 8, 10.0, 17, 30, 3.0},
         {20, 2.5, 30, 30, 12.5, 18.0, 16.0, 30, 17, 10.0, 36, 8.5, 12, 5.9, 10, 12.0, 21, 37, 3.0},
         {24, 3.0, 36, 36, 15.0, 21.5, 19.0, 36, 19, 12.0, 39, 14.0, 14, 10.3, 12, 15.0, 25, 44, 4.0},
+        // Above M24 the countersunk and set screws end: their columns are empty.
+        {27, 3.0, 41, 41, 17.0, 23.8, 22.0, 40, 19, 13.5, 0, 0, 0, 0, 0, 0, 28, 50, 4.0},
+        {30, 3.5, 46, 46, 18.7, 25.6, 24.0, 45, 22, 15.5, 0, 0, 0, 0, 0, 0, 31, 56, 4.0},
+        {36, 4.0, 55, 55, 22.5, 31.0, 29.0, 54, 27, 19.0, 0, 0, 0, 0, 0, 0, 37, 66, 5.0},
+        {42, 4.5, 65, 65, 26.0, 34.0, 34.0, 63, 32, 24.0, 0, 0, 0, 0, 0, 0, 45, 78, 8.0},
+        {48, 5.0, 75, 75, 30.0, 38.0, 38.0, 72, 36, 28.0, 0, 0, 0, 0, 0, 0, 52, 92, 8.0},
     };
     return table;
 }
@@ -144,7 +153,8 @@ const std::map<double, Flat>& springWashers() {                 // DIN 127 B
 }
 const std::map<double, double>& thinNuts() {                    // ISO 4035, DIN 439
     static const std::map<double, double> table = {{3, 1.8}, {4, 2.2}, {5, 2.7}, {6, 3.2}, {8, 4},  {10, 5},
-                                                   {12, 6},  {14, 7},  {16, 8},  {20, 10}, {24, 12}};
+                                                   {12, 6},  {14, 7},  {16, 8},  {20, 10}, {24, 12}, {27, 13.5},
+                                                   {30, 15}, {36, 18}, {42, 21}, {48, 24}};
     return table;
 }
 const std::map<double, double>& lockNuts(bool iso) {            // ISO 7040, DIN 985
@@ -161,7 +171,8 @@ const std::map<double, double>& conePoints() {                  // ISO 4027: the
 }
 const std::map<double, double>& shortestBolt() {                // ISO 4014: below this they are threaded to the head
     static const std::map<double, double> table = {{3, 20},  {4, 25},  {5, 25},  {6, 30},  {8, 40}, {10, 45},
-                                                   {12, 50}, {14, 60}, {16, 65}, {20, 80}, {24, 90}};
+                                                   {12, 50}, {14, 60}, {16, 65}, {20, 80}, {24, 90}, {27, 100},
+                                                   {30, 110}, {36, 140}, {42, 160}, {48, 180}};
     return table;
 }
 
@@ -478,9 +489,13 @@ const std::vector<double>& lengths() {
     return table;
 }
 
+}  // namespace
+
 // --- drawing the parts -------------------------------------------------
 
-Sketch on(SketchPlane plane, double offset = 0.0) {
+namespace toolbox {
+
+Sketch on(SketchPlane plane, double offset) {
     Sketch sketch;
     sketch.plane = plane;
     sketch.offset = offset;
@@ -556,7 +571,7 @@ FeatureId addFeature(Document& part, FeatureType type, FeatureId sketch, std::ma
     return part.addFeature(std::move(feature));
 }
 
-FeatureId extrude(Document& part, Sketch sketch, double depth, bool bothWays = false) {
+FeatureId extrude(Document& part, Sketch sketch, double depth, bool bothWays) {
     std::map<std::string, double> params = {{"depth", depth}};
     if (bothWays) {
         params["symmetric"] = 1.0;
@@ -569,7 +584,7 @@ void cutThrough(Document& part, Sketch sketch, double depth) {
 }
 
 // Turns a half section drawn on the Front plane about the Y axis.
-FeatureId turn(Document& part, Sketch sketch, bool removes = false) {
+FeatureId turn(Document& part, Sketch sketch, bool removes) {
     std::map<std::string, double> params = {
         {"angle", 360.0}, {"axisX", 0.0}, {"axisY", 0.0}, {"axisDirX", 0.0}, {"axisDirY", 1.0}};
     if (removes) {
@@ -577,7 +592,7 @@ FeatureId turn(Document& part, Sketch sketch, bool removes = false) {
     }
     return addFeature(part, FeatureType::Revolve, addSketch(part, std::move(sketch)), std::move(params));
 }
-FeatureId turn(Document& part, const std::vector<Point2>& section, bool removes = false) {
+FeatureId turn(Document& part, const std::vector<Point2>& section, bool removes) {
     Sketch sketch = on(SketchPlane::Front);
     polygon(sketch, section);
     return turn(part, std::move(sketch), removes);
@@ -637,6 +652,20 @@ void ring(Document& part, double bore, double outer, double height) {
     sketch.circles.push_back({{0.0, 0.0}, bore / 2.0});
     extrude(part, std::move(sketch), height);
 }
+
+// A slot for a bolt: 'width' wide, 'length' long between its round ends'
+// outsides, lying along x and centred on (x, y).
+void slot(Sketch& sketch, double x, double y, double width, double length) {
+    const double half = width / 2.0, reach = std::max(length / 2.0 - half, 0.01);
+    sketch.lines.push_back({{x - reach, y - half}, {x + reach, y - half}});
+    sketch.lines.push_back({{x + reach, y + half}, {x - reach, y + half}});
+    sketch.arcs.push_back({{x + reach, y}, {x + reach, y - half}, {x + reach, y + half}});
+    sketch.arcs.push_back({{x - reach, y}, {x - reach, y + half}, {x - reach, y - half}});
+}
+
+}  // namespace toolbox
+
+namespace {
 
 // --- ball bearings -------------------------------------------------------
 
@@ -752,16 +781,6 @@ void seat(Document& part, double along, double outside, double width) {
     addFeature(part, FeatureType::Revolve, addSketch(part, std::move(bore)), std::move(params));
 }
 
-// A slot for a bolt: 'width' wide, 'length' long between its round ends'
-// outsides, lying along x and centred on (x, y).
-void slot(Sketch& sketch, double x, double y, double width, double length) {
-    const double half = width / 2.0, reach = std::max(length / 2.0 - half, 0.01);
-    sketch.lines.push_back({{x - reach, y - half}, {x + reach, y - half}});
-    sketch.lines.push_back({{x + reach, y + half}, {x - reach, y + half}});
-    sketch.arcs.push_back({{x + reach, y}, {x + reach, y - half}, {x + reach, y + half}});
-    sketch.arcs.push_back({{x - reach, y}, {x - reach, y + half}, {x - reach, y - half}});
-}
-
 void insert(Document& part, const Unit& unit, double along) {
     bearing(part, Stand{true, along}, unit.d, unit.D, -unit.S, unit.B - unit.S, unit.C, true);
 }
@@ -790,7 +809,8 @@ double diameterOf(const std::string& size) { return size.size() > 1 ? std::atof(
 
 }  // namespace
 
-const std::vector<ToolboxEntry>& toolboxKinds() {
+namespace {
+const std::vector<ToolboxEntry>& firstKinds() {
     using G = ToolboxGroup;
     static const std::vector<ToolboxEntry> kinds = {
         {ToolboxKind::HexBolt, "hex_bolt", "Hexagon head screw", true, G::Screws, false},
@@ -839,6 +859,24 @@ const std::vector<ToolboxEntry>& toolboxKinds() {
         {ToolboxKind::ServoMotor, "servo_motor", "Servo motor", false, G::Motors, false},
         {ToolboxKind::PlanetaryGearbox, "planetary_gearbox", "Planetary gearbox", false, G::Gearboxes, false},
     };
+    return kinds;
+}
+}  // namespace
+
+const std::vector<ToolboxEntry>& toolboxKinds() {
+    // The kinds of MachineParts.cpp among them, the groups together and in this order.
+    static const std::vector<ToolboxEntry> kinds = [] {
+        using G = ToolboxGroup;
+        std::vector<ToolboxEntry> all = firstKinds();
+        for (const MachineKind& each : machineKinds()) {
+            all.push_back({each.kind, each.id, each.name, static_cast<bool>(each.lengths), each.group, false});
+        }
+        static const std::vector<G> order = {G::Screws, G::Nuts, G::Washers, G::Pins, G::Rings, G::Bearings, G::Units, G::ShaftParts, G::Seals,
+                                             G::Cylinders, G::Handling, G::Springs, G::Fixtures, G::Handles, G::Feet, G::Profiles, G::Motors, G::Gearboxes};
+        const auto place = [](G g) { return std::find(order.begin(), order.end(), g) - order.begin(); };
+        std::stable_sort(all.begin(), all.end(), [&](const ToolboxEntry& a, const ToolboxEntry& b) { return place(a.group) < place(b.group); });
+        return all;
+    }();
     return kinds;
 }
 
@@ -894,6 +932,7 @@ std::vector<Point2> threadWall(double diameter, double pitch, double from, doubl
 }
 
 std::vector<std::string> toolboxSizes(ToolboxKind kind) {
+    if (const MachineKind* machine = machineKind(kind)) return machine->sizes();
     std::vector<std::string> sizes;
     const auto allMetric = [&](double upTo) {
         for (const Metric& row : metric()) {
@@ -906,13 +945,15 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
         case ToolboxKind::HexBolt:
         case ToolboxKind::HexBoltPartial:
         case ToolboxKind::SocketCapScrew:
-        case ToolboxKind::SetScrew:
-        case ToolboxKind::SetScrewCone:
         case ToolboxKind::ThreadedRod:
         case ToolboxKind::HexNut:
         case ToolboxKind::ThinNut:
-        case ToolboxKind::LockNut:
         case ToolboxKind::Washer:
+            allMetric(48);
+            break;
+        case ToolboxKind::SetScrew:
+        case ToolboxKind::SetScrewCone:
+        case ToolboxKind::LockNut:
         case ToolboxKind::LargeWasher:
         case ToolboxKind::SpringWasher:
             allMetric(24);
@@ -945,6 +986,9 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
         case ToolboxKind::BallBearing:
             for (const Bearing& each : bearings()) {
                 sizes.push_back(each.name);
+            }
+            for (const BearingRow& each : bearingRows(kind)) {
+                if (std::find(sizes.begin(), sizes.end(), each.name) == sizes.end()) sizes.push_back(each.name);
             }
             break;
         case ToolboxKind::InsertBearing:
@@ -996,6 +1040,7 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
                 }
             }
             break;
+        default: break;  // of MachineParts.cpp, above
     }
     return sizes;
 }
@@ -1036,6 +1081,7 @@ std::optional<DriveData> toolboxDriveData(ToolboxKind kind, const std::string& s
 
 std::vector<double> toolboxLengths(ToolboxKind kind, const std::string& size) {
     std::vector<double> fitting;
+    if (const MachineKind* machine = machineKind(kind)) return machine->lengths ? machine->lengths(size) : fitting;
     if (kind == ToolboxKind::StepperMotor) {
         // A motor comes in the body lengths of its table, not in a series.
         if (const Motor* motor = motorOf(kind, size)) {
@@ -1097,6 +1143,7 @@ std::vector<double> toolboxLengths(ToolboxKind kind, const std::string& size) {
 
 std::string toolboxDesignation(Standard standard, ToolboxKind kind, const std::string& size, double length) {
     const bool iso = standard == Standard::Iso;
+    if (const MachineKind* machine = machineKind(kind)) return machine->designation(iso, size, length);
     std::string norm;
     switch (kind) {
         case ToolboxKind::HexBolt:            norm = iso ? "ISO 4017" : "DIN 933"; break;
@@ -1144,6 +1191,7 @@ std::string toolboxDesignation(Standard standard, ToolboxKind kind, const std::s
         case ToolboxKind::StepperMotor:       return size + " x " + number(length);
         case ToolboxKind::ServoMotor:         return "Servo " + size;
         case ToolboxKind::PlanetaryGearbox:   return "Gearbox " + size;
+        default: break;
     }
     std::string text = norm + " - " + size;
     for (const ToolboxEntry& entry : toolboxKinds()) {
@@ -1171,6 +1219,15 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
     Appearance steel;
     steel.material = "steel";
     part.setAppearance(steel);
+    if (const MachineKind* machine = machineKind(kind)) {
+        machine->build(part, size, length);
+        if (machine->group == ToolboxGroup::Pins || machine->group == ToolboxGroup::Nuts || machine->group == ToolboxGroup::Screws) {
+            Appearance look = part.appearance();
+            look.wholeInSections = true;
+            part.setAppearance(look);
+        }
+        return part;
+    }
     const Metric* m = metricOf(size);
     const double d = diameterOf(size);
     const double hex = m != nullptr ? (iso ? m->hexIso : m->hexDin) : 0.0;
@@ -1355,7 +1412,11 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
         case ToolboxKind::BallBearing: {
             const auto row = std::find_if(bearings().begin(), bearings().end(),
                                           [&](const Bearing& each) { return size == each.name; });
-            bearing(part, Stand{}, row->bore, row->outer, -row->width / 2.0, row->width / 2.0, row->width, false);
+            if (row != bearings().end()) {
+                bearing(part, Stand{}, row->bore, row->outer, -row->width / 2.0, row->width / 2.0, row->width, false);
+            } else if (const BearingRow* more = bearingRow(kind, size)) {
+                bearing(part, Stand{}, more->d, more->D, -more->B / 2.0, more->B / 2.0, more->B, false);
+            }
             break;
         }
         case ToolboxKind::InsertBearing:
@@ -1662,6 +1723,7 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
             addFeature(part, FeatureType::Cut, addSketch(part, std::move(holes)), {{"depth", motor->plate}});
             break;
         }
+        default: break;
     }
     // Screws, nuts, washers, pins and keys are not cut in sections (ISO 128-50).
     if (const auto entry = std::find_if(toolboxKinds().begin(), toolboxKinds().end(),
