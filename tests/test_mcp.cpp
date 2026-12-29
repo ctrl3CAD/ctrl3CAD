@@ -4784,6 +4784,16 @@ TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks
     const json made = call(server, "linear_axis", {{"name", "X"}, {"size", 20}, {"stroke", 300}, {"folder", folder.string()}});
     CHECK(made["partsSaved"].get<int>() >= 7);
     CHECK(made["model"]["components"].get<int>() >= 12);
+    // Nothing cuts into anything else, the carriages stand clear of their rails.
+    for (const int size : {15, 20, 25, 30, 35, 45}) {
+        call(server, "new_assembly");
+        call(server, "linear_axis", {{"name", "X"}, {"size", size}, {"stroke", 200}, {"folder", folder.string()}});
+        const json together = call(server, "collisions");
+        for (const json& pair : together["pairs"]) {
+            INFO(size << ": " << pair.dump());
+            CHECK(pair["fitted"].get<bool>());
+        }
+    }
     const json check = call(server, "linear_check", {{"size", 15}, {"rails", 1}, {"carriages", 2}, {"load", 500}, {"at_across", 40},
                                                      {"screw", 12}, {"lead", 4}, {"span", 400}, {"axial_load", 300}});
     CHECK(check["guide"]["rollMoment"].get<double>() == Catch::Approx(20.0));

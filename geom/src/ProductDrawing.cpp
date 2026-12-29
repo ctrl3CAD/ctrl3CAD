@@ -675,7 +675,7 @@ core::Document wheelDrawing(DrawingBuilder& builder, const std::string& file, co
     for (const core::Loop& each : form.turned)
         for (const core::Point2& p : each.points) low = std::min(low, p.y), high = std::max(high, p.y), radius = form.teeth > 0 && &each == &form.turned.front() ? radius : std::max(radius, p.x);
     for (const core::Point2& p : form.slice.points) radius = std::max(radius, std::hypot(p.x, p.y));
-    const double back = std::max(body.hubDiameter > 0.0 ? body.back : 0.0, -low), front = std::max(form.width + body.front, high), deep = back + front;
+    const double back = std::max(body.hubDiameter > 0.0 && body.back > 0.0 ? form.flange + body.back : 0.0, -low), front = std::max(form.width + (body.front > 0.0 ? form.flange + body.front : 0.0), high), deep = back + front;
     // Beside the table; the views stand on the left of it.
     const double tableWide = 94.0, wide = paper[0] - 2.0 * margin - tableWide - 118.0, tall = paper[1] - 2.0 * margin - 60.0;
     const auto scale = core::fittingScale(2.0 * radius + deep, 2.0 * radius, wide, tall);

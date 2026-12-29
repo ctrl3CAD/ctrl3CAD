@@ -5753,7 +5753,8 @@ std::optional<Document> makeCarriage(const PipingChoice& chosen) {
     for (const Point2& q : section) capSection.push_back({q.x * 0.97, q.y < h1 + 0.1 ? q.y : q.y > top - 0.1 ? top - 1.0 : q.y});
     extrudeOn(part, frameAlong({-l / 2.0, 0, 0}, {0, 1, 0}, {0, 0, -1}), outline(capSection), cap + 0.2);
     extrudeOn(part, frameAlong({body / 2.0 - 0.2, 0, 0}, {0, 1, 0}, {0, 0, -1}), outline(capSection), cap + 0.2);
-    extrudeOn(part, frameAlong({-l / 2.0 + 0.2, (h1 + top) / 2.0 + 2.0, 0}, {0, 1, 0}, {0, 0, 1}), discs({{{0, 0}, 2.5}}), 7.0);
+    // The nipple clear of the rail's top.
+    extrudeOn(part, frameAlong({-l / 2.0 + 0.2, std::max((h1 + top) / 2.0 + 2.0, ct + 3.0), 0}, {0, 1, 0}, {0, 0, 1}), discs({{{0, 0}, 2.5}}), 7.0);
     // Its mounting holes from the top: through the flange, or threaded blind holes.
     const double b = flange ? g->bFlange : g->bNarrow, c = flange ? g->cFlange : g->cNarrow;
     const double thread = std::atof((flange ? g->threadFlange : g->threadNarrow) + 1);

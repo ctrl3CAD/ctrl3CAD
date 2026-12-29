@@ -313,7 +313,7 @@ double pitchDiameter(const std::map<std::string, double>& params);  // 0: it has
 std::map<std::string, double> idlerParams(const Layout& layout, const Wheel& wheel);
 // What the part's own properties say about the wheel its parameters make: the drawing's table and more.
 std::map<std::string, std::string> wheelProperties(const std::map<std::string, double>& params);
-Document wheelPart(const std::map<std::string, double>& params, const std::string& material = "steel");
+Document wheelPart(const std::map<std::string, double>& params, const std::string& material = {});
 // A loop's edges put into a sketch.
 void drawLoop(Sketch& sketch, const Loop& loop);
 

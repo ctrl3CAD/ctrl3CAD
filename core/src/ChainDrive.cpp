@@ -692,7 +692,12 @@ std::map<std::string, std::string> wheelProperties(const std::map<std::string, d
     return out;
 }
 
-Document wheelPart(const std::map<std::string, double>& params, const std::string& material) { return detail::wheelPart(wheelProperties(params)["Description"], material, params); }
+Document wheelPart(const std::map<std::string, double>& params, const std::string& material) {
+    // What such a wheel is usually made of.
+    const int kind = countOf(params, "wheel");
+    const char* usual = kind == kTimingPulley ? "aluminium" : kind == kVeePulley || kind == kBush ? "cast-iron" : "steel";
+    return detail::wheelPart(wheelProperties(params)["Description"], material.empty() ? usual : material, params);
+}
 
 Document sprocketPart(const Sprocket& s, const std::string& material) { return wheelPart(designation(s), material, paramsOf(s)); }
 
@@ -1355,7 +1360,7 @@ Built assemble(const Making& f, const BuildOptions& o) {
         int which = -1;
         for (std::size_t k = 0; k < i && which < 0; ++k)
             if (f.wheels[k].params == w.params) which = partOf[k];
-        if (which < 0) which = file(wheelPart(wheelProperties(w.params)["Description"], "steel", w.params));
+        if (which < 0) which = file(chain::wheelPart(w.params));
         partOf.push_back(which);
         add(w.name, which, Transform::translation(w.x, w.y, w.z) * turned(i));
     }

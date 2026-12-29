@@ -8,6 +8,11 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - The program is now called ctrl3CAD, before it was ctrl3D. Files (`.ctrl3d`, `.ctrl3dasm`, `.ctrl3ddrw`), settings, the library and the name of the executable stay as they were. OPC UA nodes are called `ctrl3CAD.<name>`.
 - The program is under the GNU LGPL 2.1 or later.
 
+### Chains, belts and cable carriers
+- Roller chains (ISO 606), conveyor chains (ISO 1977), leaf chains (ISO 4347), timing belts, V-belts and cable carriers: designed, rated and led round any number of wheels, moving link by link with the joints.
+- Sprockets, pulleys, sheaves and taper bushes as parts, with drawings and DXF.
+- MCP: `chain`, `belt`, `lift_chain`, `cable_carrier`.
+
 ### Parts and the window
 - Colours of single faces: saved, written to STEP, and kept on their face when a later change renumbers the faces.
 - Opacity of parts, 5 to 100 %. Glass and clear plastics among the materials.

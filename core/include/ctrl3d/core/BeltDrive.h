@@ -85,7 +85,7 @@ std::vector<std::pair<std::string, std::string>> dataRows(const Pulley& pulley);
 std::map<std::string, double> paramsOf(const Pulley& pulley);
 Pulley pulleyOf(const std::map<std::string, double>& params);
 Loop toothLoop(const Pulley& pulley);  // a timing pulley's outline, a space on +X
-Document pulleyPart(const Pulley& pulley, const std::string& material = "aluminium");
+Document pulleyPart(const Pulley& pulley, const std::string& material = {});
 
 struct Drive {
     bool timing = true;

@@ -264,7 +264,7 @@ Loop toothLoop(const Pulley& p) {
     return loop;
 }
 
-Document pulleyPart(const Pulley& pulley, const std::string& material) { return wheelPart(designation(pulley), material, paramsOf(pulley)); }
+Document pulleyPart(const Pulley& pulley, const std::string& material) { return chain::wheelPart(paramsOf(pulley), material); }
 
 namespace detail {
 
