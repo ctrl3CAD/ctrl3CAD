@@ -408,6 +408,19 @@ std::vector<DriveProduct> driveProducts(const DriveCatalogue& catalogue) {
     return out;
 }
 
+std::optional<DriveProduct> driveProduct(const DriveCatalogue& catalogue, const std::string& name) {
+    for (std::size_t i = 0; i < catalogue.motors.size(); ++i) {
+        const CatalogueMotor& m = catalogue.motors[i];
+        if (name.compare(0, m.name.size(), m.name) != 0) continue;
+        if (m.forms.empty() && name.size() == m.name.size()) return DriveProduct{m.name, m.maker, m.mass, m.shape, i + 1, 0};
+        for (const auto& [form, shape] : m.forms)
+            if (name.size() == m.name.size() + 1 + form.size() && name[m.name.size()] == ' ' && name.compare(m.name.size() + 1, form.size(), form) == 0) return DriveProduct{name, m.maker, m.mass, shape, i + 1, 0};
+    }
+    for (std::size_t i = 0; i < catalogue.gearboxes.size(); ++i)
+        if (const CatalogueGearbox& g = catalogue.gearboxes[i]; g.name == name) return DriveProduct{g.name, g.maker, g.mass, g.shape, 0, i + 1};
+    return std::nullopt;
+}
+
 std::optional<Document> drivePart(const DriveShape& s, const std::string& name) {
     if (!s.known()) return std::nullopt;
     Document part(DocumentType::Part, name);

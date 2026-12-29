@@ -110,6 +110,8 @@ TEST_CASE("An IEC motor with feet or a flange", "[product][drawing]") {
     REQUIRE(products.size() == 2);
     CHECK(products[0].name == "M 132 B3");
     CHECK(products[1].name == "M 132 B5");
+    CHECK(core::driveProduct(*catalogue, "M 132 B5")->shape.disc == products[1].shape.disc);
+    CHECK_FALSE(core::driveProduct(*catalogue, "M 132"));
     CHECK(products[1].motor == 1);
     const auto kernel = geom::createKernel();
     geom::DrawingBuilder builder(*kernel, load);
@@ -342,6 +344,11 @@ TEST_CASE("Geared motors with one stage, with gears before their gears, shrink d
     CHECK(apart.holeAt(1) == Approx(std::acos(-1.0) * 168.0 / 180.0));
     // No keyway under a shrink disc.
     CHECK(products[2].shape.keyWidth == 0.0);
+    const auto one = core::driveProduct(*catalogue, "wall");
+    REQUIRE(one);
+    CHECK(one->motor == 4);
+    CHECK(one->shape.sideFeet());
+    CHECK_FALSE(core::driveProduct(*catalogue, "wal"));
 }
 
 TEST_CASE("A flange with eight holes", "[product][drawing]") {

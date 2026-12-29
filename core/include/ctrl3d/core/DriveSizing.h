@@ -202,6 +202,8 @@ struct DriveProduct {
     std::size_t motor = 0, gearbox = 0;  // 1 + its place in the catalogue; 0: it is none
 };
 std::vector<DriveProduct> driveProducts(const DriveCatalogue& catalogue);
+// The one of that name, without the others: a library has tens of thousands.
+std::optional<DriveProduct> driveProduct(const DriveCatalogue& catalogue, const std::string& name);
 
 // The choices that carry the load with 'safety' to spare (1.5: half as much
 // again), the least loaded motor size first within the smallest that does.
