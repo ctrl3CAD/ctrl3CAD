@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "ctrl3d/core/ChainDrive.h"
 #include "ctrl3d/core/Gear.h"
 #include "ctrl3d/geom/Kernel.h"
 
@@ -13,5 +14,8 @@ namespace ctrl3d::geom {
 // as deep as the face width along Z; a helical rack's teeth lean along X. Null, with 'error' set,
 // when the numbers make no gear or the kernel cannot make it.
 Shape gearSolid(Kernel& kernel, const core::gear::Spec& gear, std::string* error = nullptr);
+
+// The solid of a wheel of a chain or belt drive: its axis the model's Z, its teeth from 0 up.
+Shape wheelSolid(Kernel& kernel, const core::chain::WheelForm& form, std::string* error = nullptr);
 
 }  // namespace ctrl3d::geom

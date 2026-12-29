@@ -241,6 +241,22 @@ private:
     std::vector<std::pair<ComponentId, Transform>> m_placements;
 };
 
+// Replaces the components and the joints together: a drive put into an assembly in one step.
+class SetMechanismCommand final : public Command {
+public:
+    SetMechanismCommand(std::vector<Component> components, std::vector<Joint> joints, std::string name = "Add drive")
+        : m_components(std::move(components)), m_joints(std::move(joints)), m_name(std::move(name)) {}
+
+    std::string name() const override { return m_name; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    std::vector<Component> m_components, m_oldComponents;
+    std::vector<Joint> m_joints, m_oldJoints;
+    std::string m_name;
+};
+
 // Changes the material and colour of the part.
 class SetAppearanceCommand final : public Command {
 public:

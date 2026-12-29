@@ -71,6 +71,7 @@
 #include "ctrl3d/core/DriveSizing.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
+#include "ctrl3d/core/ChainDrive.h"
 #include "ctrl3d/core/Gear.h"
 #include "ctrl3d/geom/StepImport.h"
 #include "ctrl3d/geom/Weldment.h"
@@ -545,6 +546,11 @@ QWidget* MainWindow::buildRibbon() {
                                         "the involute cut by a hob, rated to ISO 6336, made as parts and an assembly"));
     connect(gearAction, &QAction::triggered, this, [this] { gearDesigner(QStringLiteral("external")); });
     features->addAction(gearAction);
+    QAction* beltAction = makeAction("belt-drive", "belt-drive", tr("Chains and Belts"),
+                                     tr("Design a chain or belt drive: roller, conveyor and lifting chains, timing and V-belts, cable carriers; "
+                                        "sprockets and pulleys as parts with their drawings, the drive as an assembly that turns"));
+    connect(beltAction, &QAction::triggered, this, [this] { driveDesigner(QStringLiteral("chain")); });
+    features->addAction(beltAction);
     QAction* draftAction = makeAction("draft", "draft", tr("Draft"),
                                       tr("Tilt the side faces for moulding: select the flat face they "
                                          "stand on and enter the angle"));
@@ -824,6 +830,14 @@ QWidget* MainWindow::buildRibbon() {
                       "speed, torque and power over time against its ratings, the inertias reflected to it, each gearbox, coupling "
                       "and screw checked, the braking energy, a winder's diameter and tension"),
                    [this] { driveSizing(); });
+    assemblyAction("chain-belt", "belt-drive", tr("Chains and Belts"),
+                   tr("A chain or belt drive put into the assembly or led round the sprockets or pulleys selected in it, each link "
+                      "moving with the joints; rated for power, life and tension"),
+                   [this] { driveDesigner(QStringLiteral("chain")); });
+    assemblyAction("cable-carrier", "cable-carrier", tr("Cable Carrier"),
+                   tr("A cable carrier (energy chain) on a sliding axis of the assembly: chosen by its cables, its length by the "
+                      "stroke; it rolls with the axis"),
+                   [this] { driveDesigner(QStringLiteral("carrier")); });
     assemblyAction("linear-axis", "linear-axis", tr("Linear Axis"),
                    tr("A linear axis at once: profile rails with their carriages, a table, a ball screw in its fixed and "
                       "floating supports, its nut on a bracket; the guide's and the screw's life, speed and buckling checked"),
@@ -2401,6 +2415,23 @@ QWidget* MainWindow::buildTaskPane() {
                                    "ISO 6336. Double click to open the gear designer."));
         }
     }
+    // Chains, belts and cable carriers: worked out in their designer.
+    {
+        QTreeWidgetItem* drives = heading(tr("Chains and belts"), QStringLiteral("chains"));
+        const std::pair<QString, QString> kinds[] = {
+            {tr("Roller chain drive"), QStringLiteral("drive:chain")},     {tr("Timing belt drive"), QStringLiteral("drive:timing")},
+            {tr("V-belt drive"), QStringLiteral("drive:vbelt")},           {tr("Conveyor chain"), QStringLiteral("drive:conveyor")},
+            {tr("Lifting chain over a sheave"), QStringLiteral("drive:lift")}, {tr("Cable carrier (energy chain)"), QStringLiteral("drive:carrier")},
+        };
+        for (const auto& [text, mode] : kinds) {
+            auto* item = new QTreeWidgetItem(drives);
+            item->setText(0, text);
+            item->setIcon(0, Icons::get(mode.endsWith(QStringLiteral("carrier")) ? "cable-carrier" : "belt-drive"));
+            item->setData(0, Qt::UserRole, -1);
+            item->setData(0, Qt::UserRole + 5, mode);
+            item->setToolTip(0, tr("Double click to open the designer of chains and belts."));
+        }
+    }
     // Robots: the ROS-Industrial models compiled in, by maker.
     {
         QFile index(QStringLiteral(":/robots/index.json"));
@@ -2473,6 +2504,8 @@ QWidget* MainWindow::buildTaskPane() {
         const QString gear = item->data(0, Qt::UserRole + 5).toString();
         if (item->data(0, Qt::UserRole + 6).toBool()) {
             showDriveSizing();
+        } else if (gear.startsWith(QStringLiteral("drive:"))) {
+            driveDesigner(gear.mid(6));
         } else if (!gear.isEmpty()) {
             gearDesigner(gear);
         } else if (!robot.isEmpty()) {
@@ -3639,6 +3672,14 @@ std::vector<ctrl3d::geom::CollisionPair> MainWindow::collisionsAt(const std::vec
             if (const ctrl3d::core::Joint* driver = m_document.findJoint(joint.driver)) {
                 fitted.push_back({driver->moving, joint.moving});
             }
+            // A chain's links lie in the teeth of every sprocket it drives.
+            for (const auto& runner : joint.runners)
+                for (const auto& mark : runner.marks) {
+                    fitted.push_back({joint.moving, mark.component});
+                    fitted.push_back({joint.base, mark.component});
+                    for (const ctrl3d::core::Joint& each : m_document.joints())
+                        if (each.driver == joint.id) fitted.push_back({each.moving, mark.component});
+                }
         }
         // A delta robot's rods and platform move without joints: in its ball joints they fit.
         for (const auto& robot : ctrl3d::io::robotsOf(m_document)) {
@@ -4941,16 +4982,8 @@ void MainWindow::updateProperties() {
                     });
                 });
             };
-            gearRow(tr("Module mn:"), "module", 2.0, 0.05, 100.0, 3);
-            gearRow(tr("Teeth z:"), "teeth", 20.0, 1.0, 2000.0, 0);
-            gearRow(tr("Pressure angle αn:"), "pressureAngle", 20.0, 10.0, 35.0, 2);
-            gearRow(tr("Helix angle β:"), "helixAngle", 0.0, -45.0, 45.0, 3);
-            gearRow(tr("Profile shift x:"), "shift", 0.0, -3.0, 3.0, 4);
-            gearRow(tr("Face width b:"), "width", 20.0, 0.1, 5000.0, 2);
-            gearRow(tr("Tooth thinning:"), "thinning", 0.0, -1.0, 5.0, 3);
-            gearRow(tr("Ring outside / rack height:"), "rim", 0.0, 0.0, 10000.0, 2);
             // The body: each list keeps its choice's number in the parameter.
-            const auto gearChoice = [&](const QString& label, const char* key, const QStringList& items,
+            const auto wheelChoice = [&](const QString& label, const char* key, const QStringList& items,
                                         const std::vector<double>& values) {
                 auto* box = new QComboBox(parent);
                 box->addItems(items);
@@ -4968,6 +5001,44 @@ void MainWindow::updateProperties() {
                     });
                 });
             };
+            if (ctrl3d::core::chain::isWheel(feature->params)) {
+                // A sprocket, a pulley, an idler: the numbers it is made by.
+                const auto has = [&](const char* key) { return feature->params.count(key) > 0; };
+                if (has("teeth")) gearRow(tr("Teeth z:"), "teeth", 19.0, 5.0, 400.0, 0);
+                if (has("diameter")) gearRow(tr("Diameter:"), "diameter", 100.0, 1.0, 5000.0, 2);
+                if (has("strands")) gearRow(tr("Strands:"), "strands", 1.0, 1.0, 3.0, 0);
+                if (has("belts")) gearRow(tr("Belts side by side:"), "belts", 1.0, 1.0, 30.0, 0);
+                if (has("beltWidth")) gearRow(tr("Belt width:"), "beltWidth", 15.0, 1.0, 500.0, 1);
+                if (has("flanges")) wheelChoice(tr("Flanges:"), "flanges", {tr("No"), tr("Yes")}, {0, 1});
+                if (has("shaft")) wheelChoice(tr("Shaft:"), "shaft", gearShafts(), {0, 1, 2, 3, 4, 5, 6, 7, 8});
+                if (has("bore")) gearRow(tr("Shaft size:"), "bore", 0.0, 0.0, 500.0, 2);
+                if (has("hub")) {
+                    std::vector<double> bushes{0.0};
+                    QStringList bushNames{tr("None")};
+                    for (const auto& bush : ctrl3d::core::chain::taperBushes()) bushes.push_back(std::atof(bush.name.c_str())), bushNames << QString::fromStdString(bush.name);
+                    wheelChoice(tr("Taper bush:"), "bush", bushNames, bushes);
+                    wheelChoice(tr("Hub:"), "hub", gearHubs(), {0, 1, 2, 3});
+                    gearRow(tr("Hub diameter:"), "hubDiameter", 0.0, 0.0, 5000.0, 2);
+                    gearRow(tr("Hub length:"), "hubLength", 0.0, 0.0, 5000.0, 2);
+                    wheelChoice(tr("Set screw:"), "setScrew", gearScrews(true), {0, 3, 4, 5, 6, 8, 10, 12, 16});
+                    gearRow(tr("Lightening holes:"), "holes", 0.0, 0.0, 36.0, 0);
+                    gearRow(tr("Lightening hole diameter:"), "holeDiameter", 0.0, 0.0, 5000.0, 2);
+                }
+                const auto form = ctrl3d::core::chain::wheelForm(feature->params);
+                if (!form.error.empty()) note(QString::fromStdString(form.error));
+                const auto said = ctrl3d::core::chain::wheelProperties(feature->params);
+                if (const auto it = said.find("Description"); it != said.end()) note(QString::fromStdString(it->second));
+                break;
+            }
+            gearRow(tr("Module mn:"), "module", 2.0, 0.05, 100.0, 3);
+            gearRow(tr("Teeth z:"), "teeth", 20.0, 1.0, 2000.0, 0);
+            gearRow(tr("Pressure angle αn:"), "pressureAngle", 20.0, 10.0, 35.0, 2);
+            gearRow(tr("Helix angle β:"), "helixAngle", 0.0, -45.0, 45.0, 3);
+            gearRow(tr("Profile shift x:"), "shift", 0.0, -3.0, 3.0, 4);
+            gearRow(tr("Face width b:"), "width", 20.0, 0.1, 5000.0, 2);
+            gearRow(tr("Tooth thinning:"), "thinning", 0.0, -1.0, 5.0, 3);
+            gearRow(tr("Ring outside / rack height:"), "rim", 0.0, 0.0, 10000.0, 2);
+            const auto& gearChoice = wheelChoice;
             const ctrl3d::core::gear::Spec spec = ctrl3d::core::gear::specOf(feature->params);
             if (spec.kind == ctrl3d::core::gear::Kind::WormWheel) {
                 gearRow(tr("Worm: starts:"), "mateTeeth", 1.0, 1.0, 8.0, 0);
@@ -5482,8 +5553,25 @@ void MainWindow::refreshComponentTree() {
     root->setText(0, QString::fromStdString(m_document.name()));
     root->setIcon(0, Icons::get("assembly"));
     root->setFlags(root->flags() & ~Qt::ItemIsSelectable);
+    // The links of a chain, a belt's teeth, a cable carrier: together under one heading.
+    std::map<ctrl3d::core::ComponentId, const ctrl3d::core::Runner*> carried;
+    std::map<const ctrl3d::core::Runner*, QTreeWidgetItem*> carriers;
+    for (const ctrl3d::core::Joint& joint : m_document.joints())
+        for (const ctrl3d::core::Runner& runner : joint.runners)
+            for (const auto& mark : runner.marks) carried[mark.component] = &runner;
     for (const ctrl3d::core::Component& component : m_document.components()) {
-        auto* item = new QTreeWidgetItem(root);
+        QTreeWidgetItem* under = root;
+        if (const auto it = carried.find(component.id); it != carried.end()) {
+            QTreeWidgetItem*& group = carriers[it->second];
+            if (group == nullptr) {
+                group = new QTreeWidgetItem(root);
+                group->setText(0, QStringLiteral("%1 (%2)").arg(QString::fromStdString(it->second->name)).arg(it->second->marks.size()));
+                group->setIcon(0, Icons::get(it->second->kind == ctrl3d::core::Runner::Kind::Carrier ? "cable-carrier" : "belt-drive"));
+                group->setFlags(group->flags() & ~Qt::ItemIsSelectable);
+            }
+            under = group;
+        }
+        auto* item = new QTreeWidgetItem(under);
         QString text = QString::fromStdString(component.name);
         if (component.fixed) {
             text += tr(" (fixed)");

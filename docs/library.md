@@ -41,7 +41,7 @@ Every product is shown with a **3D model** you can turn and zoom, a **drawing** 
 | --- | --- | --- |
 | Motor with feet (B3) or a round flange (B5) | a part with its ribs, terminal box, feet or flange, shaft and key | from the side and from the shaft: length, height of the axis, the feet's or the flange's holes, shaft, terminal box |
 | Geared motor | a part with the housing of its gears on feet or behind a flange, the motor behind it, its terminal box at the side, shaft and key | from the side and from the shaft: length, the housing of the gears, the motor, the feet or the flange, shaft, terminal box |
-| Geared motor with parallel shafts, bevel or worm gears | a part with its housing, the motor beside the output or square to it, a solid or a hollow shaft with its keyway, a flange, feet, threads in its side or the eye that holds it | along the output and from the side: the housing, where the motor stands, the shaft, the flange, the feet or the eye; bore, key and threads in a note |
+| Geared motor with parallel shafts, bevel or worm gears | a part with its housing, the motor beside the output or square to it, a solid or a hollow shaft with its keyway, a flange, feet under it or at its sides, threads in its side or the eye that holds it; also with a shrink disc and with further gears between it and the motor | along the output and from the side: the housing, where the motor stands, the shaft, the flange, the feet or the eye; bore, key and threads in a note |
 | Servo motor, gearbox | a part made by the maker's dimension sheet, with the flange, centring, holes, shaft and key | from the side and from the shaft: lengths, flange, centring, bolt circle, holes, shaft, key |
 | Aluminium profile | a piece of the length you choose | its section with the outside, the slot and the module, and the maker's values |
 | Robot | an assembly with its links and joints | from the side with the space it reaches, and from above with its reach |
@@ -69,6 +69,28 @@ Over MCP: `library` lists, installs and removes packages from a folder with the 
 - The pair is calculated together: centre distance, contact ratio, undercut, and strength to ISO 6336.
 - The body gets a keyway (DIN 6885), splines (ISO 14, DIN 5480), flats, a square or hexagon, hubs, a set screw, chamfers and lightening holes.
 - Gears in mesh come as an assembly that turns. DXF for cutting; the gear table goes on the drawing in one click. Over MCP: `gear`, `gear_table`.
+
+## Chains, belts and cable carriers
+
+**Features > Chains and Belts**, also under Motion and under *Chains and belts* in the library, designs a whole drive and shows it before you place it.
+
+| Page | Sizes | What is worked out |
+|---|---|---|
+| Roller chain | ISO 606, series A and B, up to three strands | power by speed and teeth, exact centre distance, pull, safety, pressure in the joints, life, lubrication |
+| Timing belt | T, AT, HTD, GT and the inch sizes | teeth in mesh, power for the width, tension at rest, load on the shafts |
+| V-belt | SPZ to SPC (DIN 7753), Z to E (DIN 2215) | number of belts, life, tension at rest |
+| Conveyor chain | ISO 1977, 20 to 900 kN, rollers B, S, P, F, attachments K1 and K2 | pull, safety, torque and power at the shaft |
+| Lifting chain | leaf chains ISO 4347, LH and LL, over a sheave; Gall chains DIN 8150, GK-15 to GK-120, over a sprocket | safety against breaking |
+| Cable carrier | C10 to C80 | size by the cables, links by the stroke, the room it takes, the free span |
+
+- **Wheels.** Sprockets have the tooth form of ISO 606. Pulleys and sprockets take a hub, a bore H7 with a keyway, a taper bush, a set screw and lightening holes. Each one is a part whose teeth and sizes can be changed in its properties; its drawing comes with a section, the dimensions and a data table, and its outline as DXF.
+- **More wheels.** Tensioners and idlers can stand anywhere, inside or on the back. One wheel gives way until the chain or belt closes.
+- **In an assembly.** Create a new one, insert it into the open one, or select wheels that already stand there and lead the chain round them. Every link follows when the driving wheel turns, by hand, in a motion or behind a motor. One light body can stand in for the links.
+- **Cable carrier on an axis.** Choose a sliding joint; the carrier takes its travel as the stroke and rolls with it.
+
+Over MCP: `chain`, `belt`, `lift_chain`, `cable_carrier`.
+
+**Check with the maker before ordering.** The power of roller chains follows the usual formulas and agrees with published tables. Values of timing belts are fitted to makers' tables or estimated, the life of V-belts is scaled for the narrow sizes, conveyor chains are partly from the 1971 standard, and the free spans of cable carriers are for guidance. The sizes of Gall chains are compared across three makers' catalogues. For their sprockets we have no standard at hand: they take the seat of ISO 606 for the pin, with low teeth.
 
 ## Where the sizes come from
 

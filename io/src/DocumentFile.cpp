@@ -1220,6 +1220,21 @@ std::string toJson(const Document& document) {
                 item["ratio"] = joint.ratio;
                 item["offset"] = joint.offset;
             }
+            for (const core::Runner& runner : joint.runners) {
+                json path = json::object();
+                path["name"] = runner.name;
+                path["kind"] = runner.kind == core::Runner::Kind::Carrier ? "carrier" : "loop";
+                path["pitch"] = runner.pitch;
+                path["scale"] = runner.scale;
+                path["frame"] = runner.frame.m;
+                if (runner.kind == core::Runner::Kind::Carrier) {
+                    path["radius"] = runner.radius, path["length"] = runner.length, path["reach"] = runner.reach, path["under"] = runner.under;
+                }
+                for (const auto& w : runner.wheels) path["wheels"].push_back({{"x", w.x}, {"y", w.y}, {"radius", w.radius}, {"outside", w.outside}});
+                for (const auto& mark : runner.marks) path["marks"].push_back({mark.component, mark.at});
+                for (const auto& still : runner.still) path["still"].push_back({{"component", still.component}, {"place", still.place.m}});
+                item["runners"].push_back(std::move(path));
+            }
             joints.push_back(std::move(item));
         }
         if (!joints.empty()) {
@@ -1428,6 +1443,24 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                 joint.driver = item.value("driver", core::JointId{0});
                 joint.ratio = item.value("ratio", 1.0);
                 joint.offset = item.value("offset", 0.0);
+                for (const json& path : item.value("runners", json::array())) {
+                    core::Runner runner;
+                    runner.name = path.value("name", std::string());
+                    runner.kind = path.value("kind", std::string("loop")) == "carrier" ? core::Runner::Kind::Carrier : core::Runner::Kind::Loop;
+                    runner.pitch = path.value("pitch", 0.0);
+                    runner.scale = path.value("scale", 1.0);
+                    if (path.contains("frame")) runner.frame.m = path.at("frame").get<std::array<double, 12>>();
+                    runner.radius = path.value("radius", 0.0), runner.length = path.value("length", 0.0), runner.reach = path.value("reach", 0.0);
+                    runner.under = path.value("under", false);
+                    for (const json& w : path.value("wheels", json::array())) runner.wheels.push_back({w.value("x", 0.0), w.value("y", 0.0), w.value("radius", 0.0), w.value("outside", false)});
+                    for (const json& mark : path.value("marks", json::array())) runner.marks.push_back({mark.at(0).get<core::ComponentId>(), mark.at(1).get<double>()});
+                    for (const json& still : path.value("still", json::array())) {
+                        core::Runner::Still one;
+                        one.component = still.at("component").get<core::ComponentId>(), one.place.m = still.at("place").get<std::array<double, 12>>();
+                        runner.still.push_back(one);
+                    }
+                    joint.runners.push_back(std::move(runner));
+                }
                 joints.push_back(std::move(joint));
             }
             if (!loaded.setJoints(std::move(joints))) {

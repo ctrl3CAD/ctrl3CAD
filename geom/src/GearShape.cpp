@@ -631,4 +631,71 @@ Shape gearSolid(Kernel& kernel, const core::gear::Spec& gear, std::string* error
     return shape;
 }
 
+Shape wheelSolid(Kernel& kernel, const core::chain::WheelForm& form, std::string* error) {
+    const auto failed = [&](const std::string& why) {
+        if (error != nullptr) *error = why;
+        return Shape();
+    };
+    if (!form.error.empty()) return failed(form.error);
+    if (!kernel.isExact()) return failed("making a wheel needs Open CASCADE");
+    const auto turn = [&](const core::Loop& loop) {
+        core::Profile p;
+        p.outer = loop;
+        return kernel.revolve({p}, section(), {0.0, 0.0}, {0.0, 1.0}, 0.0, 2.0 * kPi);
+    };
+    Shape shape = form.turned.empty() ? Shape() : turn(form.turned.front());
+    if (shape.isNull()) return failed("the kernel could not turn the wheel");
+    if (form.teeth > 0) {
+        // One tooth trimmed, its copies sewn round.
+        core::Profile tooth;
+        tooth.outer = form.slice;
+        const Shape slice = kernel.extrude({tooth}, at(0.0), 0.0, form.width);
+        const Shape trimmed = slice.isNull() ? Shape() : kernel.common(slice, shape);
+        if (trimmed.isNull()) return failed("the kernel could not cut a tooth");
+        shape = kernel.ringOfCopies(trimmed, form.teeth, 0.0, 0.0, 0.0);
+        if (shape.isNull()) return failed("the kernel could not join the teeth");
+    }
+    const core::chain::BodySizes& body = form.body;
+    std::vector<Shape> added;
+    for (std::size_t i = 1; i < form.turned.size(); ++i) added.push_back(turn(form.turned[i]));
+    if (body.front > 0.0) added.push_back(kernel.extrude({disc(body.hubDiameter / 2.0)}, at(form.width + form.flange), 0.0, body.front));
+    if (body.back > 0.0 && body.hubDiameter > 0.0) added.push_back(kernel.extrude({disc(body.hubDiameter / 2.0)}, at(-form.flange), -body.back, 0.0));
+    for (const Shape& each : added)
+        if (each.isNull()) return failed("the kernel could not make the hub");
+    if (!added.empty()) shape = kernel.fuseTouching(shape, added);
+    if (shape.isNull()) return failed("the kernel could not join the hub");
+    std::vector<Shape> cuts;
+    const double low = -form.flange - body.back - 1.0, high = form.width + form.flange + body.front + 1.0;
+    if (!form.cone.points.empty()) cuts.push_back(turn(form.cone));
+    if (form.hole.isCircle || !form.hole.points.empty()) {
+        core::Profile hole;
+        hole.outer = form.hole;
+        cuts.push_back(kernel.extrude({hole}, at(0.0), low, high));
+    }
+    for (int i = 0; i < form.holes && body.holes > 0.0; ++i) {
+        const double a = kPi / 2.0 + 2.0 * kPi * (i + 0.5) / form.holes, r = body.holeCircle / 2.0;
+        cuts.push_back(kernel.extrude({disc(body.holes / 2.0, r * std::cos(a), r * std::sin(a))}, at(0.0), low, high));
+    }
+    for (const core::chain::WheelForm::Drill& d : form.drills) cuts.push_back(kernel.extrude({disc(d.diameter / 2.0, d.x, d.y)}, at(0.0), d.low, d.high));
+    if (form.slit > 0.0) {
+        core::Profile slit;
+        slit.outer.points = {{-1e3, -form.slit / 2.0}, {0.0, -form.slit / 2.0}, {0.0, form.slit / 2.0}, {-1e3, form.slit / 2.0}};
+        slit.outer.edges.assign(4, core::LoopEdge{});
+        cuts.push_back(kernel.extrude({slit}, at(0.0), low, high));
+    }
+    if (body.tap > 0.0) {
+        // Over the keyway, on +Y.
+        core::SketchFrame f;
+        f.origin = {0.0, 0.0, body.tapAt};
+        f.normal = {0.0, 1.0, 0.0}, f.x = {0.0, 0.0, 1.0}, f.y = {1.0, 0.0, 0.0};
+        cuts.push_back(kernel.extrude({disc(body.tap / 2.0)}, f, 0.0, body.hubDiameter > 0.0 && (body.tapAt < 0.0 || body.tapAt > form.width) ? body.hubDiameter / 2.0 + 1.0 : 1e3));
+    }
+    for (const Shape& each : cuts)
+        if (each.isNull()) return failed("the kernel could not make the bore");
+    if (!cuts.empty()) shape = kernel.cutAll(shape, cuts);
+    if (shape.isNull()) return failed("the kernel could not bore the wheel");
+    if (error != nullptr) error->clear();
+    return shape;
+}
+
 }  // namespace ctrl3d::geom

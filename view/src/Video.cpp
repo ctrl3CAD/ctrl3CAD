@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <set>
 
 #include "ctrl3d/view/PathTracer.h"
 
@@ -221,7 +222,50 @@ Camera fitCamera(const geom::Mesh& mesh, int width, int height, const std::array
     return cam;
 }
 
-std::vector<std::uint32_t> renderPicture(const geom::Mesh& mesh, const Camera& camera, int width, int height, const Style& style) {
+std::vector<std::uint32_t> drawSeeThrough(const geom::Mesh& mesh, const std::function<std::vector<std::uint32_t>(const geom::Mesh&)>& draw) {
+    // How solid a face is: its colour's alpha, 255 without a colour of its own.
+    const auto solid = [&](std::size_t triangle) -> int {
+        const std::uint32_t face = triangle < mesh.triangleFace.size() ? mesh.triangleFace[triangle] : 0;
+        const std::uint32_t color = face < mesh.faceColor.size() ? mesh.faceColor[face] : 0;
+        const int alpha = static_cast<int>(color >> 24);
+        return alpha == 0 ? 255 : alpha;
+    };
+    std::set<int> layers;
+    for (std::size_t t = 0; t < mesh.triangleCount(); ++t) {
+        if (const int alpha = solid(t); alpha < 255) layers.insert(alpha);
+    }
+    if (layers.empty()) {
+        return draw(mesh);
+    }
+    // The triangles left out shrink to a point: the parts keep their places in the mesh.
+    const auto only = [&](int layer) {
+        geom::Mesh some = mesh;
+        for (std::size_t t = 0; t < mesh.triangleCount(); ++t) {
+            const int alpha = solid(t);
+            if (alpha < 255 && alpha != layer) some.indices[3 * t + 1] = some.indices[3 * t + 2] = some.indices[3 * t];
+        }
+        return some;
+    };
+    const std::vector<std::uint32_t> behind = draw(only(-1));
+    std::vector<std::uint32_t> out = behind;
+    for (const int layer : layers) {
+        const std::vector<std::uint32_t> over = draw(only(layer));
+        for (std::size_t i = 0; i < out.size() && i < over.size(); ++i) {
+            if (over[i] == behind[i]) continue;
+            std::uint32_t mixed = 0xFF000000u;
+            for (const int shift : {0, 8, 16}) {
+                const std::uint32_t a = (over[i] >> shift) & 0xFFu, b = (out[i] >> shift) & 0xFFu, w = static_cast<std::uint32_t>(layer);
+                mixed |= ((a * w + b * (255u - w) + 127u) / 255u) << shift;
+            }
+            out[i] = mixed;
+        }
+    }
+    return out;
+}
+
+namespace {
+
+std::vector<std::uint32_t> renderSolid(const geom::Mesh& mesh, const Camera& camera, int width, int height, const Style& style) {
     Frame frame;
     Camera big = camera;
     big.scale *= 2.0f;
@@ -246,6 +290,12 @@ std::vector<std::uint32_t> renderPicture(const geom::Mesh& mesh, const Camera& c
         }
     }
     return out;
+}
+
+}  // namespace
+
+std::vector<std::uint32_t> renderPicture(const geom::Mesh& mesh, const Camera& camera, int width, int height, const Style& style) {
+    return drawSeeThrough(mesh, [&](const geom::Mesh& some) { return renderSolid(some, camera, width, height, style); });
 }
 
 std::unique_ptr<FrameSink> pngSequence(const std::string& folder, const std::string& stem) { return std::make_unique<PngSequence>(folder, stem); }

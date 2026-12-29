@@ -8,9 +8,14 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - The program is now called ctrl3CAD, before it was ctrl3D. Files (`.ctrl3d`, `.ctrl3dasm`, `.ctrl3ddrw`), settings, the library and the name of the executable stay as they were. OPC UA nodes are called `ctrl3CAD.<name>`.
 - The program is under the GNU LGPL 2.1 or later.
 
+### Chains, belts and cable carriers
+- Roller chains (ISO 606), conveyor chains (ISO 1977), leaf chains (ISO 4347), Gall chains (DIN 8150), timing belts, V-belts and cable carriers: designed, rated and led round any number of wheels, moving link by link with the joints.
+- Sprockets, pulleys, sheaves and taper bushes as parts, with drawings and DXF.
+- MCP: `chain`, `belt`, `lift_chain`, `cable_carrier`.
+
 ### Parts and the window
 - Colours of single faces: saved, written to STEP, and kept on their face when a later change renumbers the faces.
-- Opacity of parts, 5 to 100 %. Glass and clear plastics among the materials.
+- Opacity of parts, 5 to 100 %. Glass and clear plastics among the materials. Videos of a motion show it too.
 - Properties of parts and assemblies (File > Properties): part number, description, finish, supplier and your own.
 - Features can be dragged to another place in the tree, but not before what they depend on.
 - Several faces can be selected with Shift or Ctrl. Linear patterns can follow the directions of the sketch.
@@ -61,6 +66,8 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Bodies that are only a mesh, robots among them, are drawn in views with their outlines and hidden lines.
 - A view whose exact outlines cannot be worked out is made from the mesh instead of staying empty, and lines that came out far off the body are left out.
 - Dimensions that lost their edge after a change of the model are found and put back.
+- The threads of screws, nuts and holes hidden behind other parts are no longer drawn over them; with the view's hidden lines on they are dashed.
+- Auto Balloons keeps the balloons apart where the sheet's edge cuts their rows and columns off.
 - Drawings of large assemblies: projections side by side and kept on the disk, a sheet that zooms at once.
 - Greek letters are written properly in PDF; texts on the screen keep their width as in the PDF.
 - The signs of depth, counterbore and countersink are drawn in tables and every other text of a sheet, not only in notes; the exports wrote a question mark for them.
@@ -105,6 +112,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Motors with a tapped face (B14) in the drawing, the torque of their own brake among the values, the terminal box where the catalogue has it. NORD IE3 anew from the current catalogue: 65 motors with 2, 4 and 6 poles, 0.12 to 55 kW, B3, B5 and B14, with and without a brake.
 - Flanges with more than four holes. NORD UNICASE geared motors in the library, SK 02 to SK 103 with two and three stages, 0.12 to 55 kW, with feet or a flange.
 - Geared motors with their output beside the motor or square to it, with a solid or a hollow shaft, a flange, feet, threads in the side or an eye against turning, in the model and the drawing. In the library: NORD parallel shaft SK 0182.1 to SK 11382.1, helical bevel NORDBLOC.1 and UNICASE SK 9012.1 to SK 9096.1, helical worm SK 02040.1 to SK 43125 and UNIVERSAL worm SK 1SMI.
+- The other builds of these motors: a single stage, gears before the gears, in line or as a worm across, a shrink disc under its cover, feet at the sides for a wall, threads in the face at any angles, a square flange with slots. In the library: NORD NORDBLOC.1 SK 071.1 to SK 1071.1, UNIVERSAL SK 1SI, and the double helical, parallel shaft, bevel and worm geared motors down to a tenth of a turn a minute.
 - IEC motors in the library, with feet (B3) or a flange (B5): one motor in the list for each mounting.
 - Drive Sizing chooses from the downloaded motors and gearboxes.
 - 65 aluminium profiles with T-slots by item, Bosch Rexroth, MiniTec and OpenBuilds: a piece of any length with its drawing and section values, and bars of a Structural Member.

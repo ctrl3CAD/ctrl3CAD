@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,7 +31,11 @@ Camera fitCamera(const geom::Mesh& mesh, int width, int height, const std::array
                  double margin = 0.08);
 std::array<float, 9> isometricRotation();
 
-// The picture: shaded faces and edges, 0xAARRGGBB, drawn at twice the size and halved.
+// What 'draw' makes of a mesh with see-through faces (alpha under 255 in their colour): drawn without them,
+// then with those of each opacity laid over it. A mesh without any is drawn once.
+std::vector<std::uint32_t> drawSeeThrough(const geom::Mesh& mesh, const std::function<std::vector<std::uint32_t>(const geom::Mesh&)>& draw);
+
+// The picture: shaded faces and edges, 0xAARRGGBB, drawn at twice the size and halved, see-through faces too.
 std::vector<std::uint32_t> renderPicture(const geom::Mesh& mesh, const Camera& camera, int width, int height, const Style& style);
 
 // Lines of text over a picture, in a plain 5 x 7 font 'scale' times its size (capitals, digits and

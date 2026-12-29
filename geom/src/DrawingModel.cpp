@@ -2001,7 +2001,11 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
     // along a side in the order of the leaders, at least a balloon and a gap apart.
     const double r = std::max(2.0 * style.textHeight, 4.0);
     const double away = r + 8.0, spacing = 2.0 * r + 2.0;
-    const double x0 = box->second[0] - away, y0 = box->second[1] - away, x1 = box->second[2] + away, y1 = box->second[3] + away;
+    // Inside the frame already here: rows and columns cut off by it afterwards would fall on each other.
+    const double inLeft = style.leftMargin + r + 2.0, inRight = picture.width - style.margin - r - 2.0;
+    const double inBottom = style.margin + r + 2.0, inTop = picture.height - style.margin - r - 2.0;
+    const double x0 = std::max(box->second[0] - away, inLeft), y0 = std::max(box->second[1] - away, inBottom);
+    const double x1 = std::min(box->second[2] + away, inRight), y1 = std::min(box->second[3] + away, inTop);
     const double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
     std::array<std::vector<std::size_t>, 4> sides;  // left, right, below, above
     // With many of them the rows above and below keep clear of the columns' ends.
@@ -2029,9 +2033,18 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
         }
     }
     std::vector<std::array<double, 2>> places(pending.size());
-    for (int side = 0; side < 4; ++side) {
+    for (const int side : {2, 3, 0, 1}) {  // the rows first, the columns keep clear of them
         auto& list = sides[side];
         const bool upright = side < 2;  // balloons in a column
+        double start = upright ? y0 : x0 + corner / 2.0, end = upright ? y1 : x1 - corner / 2.0;
+        if (upright) {
+            const double x = side == 0 ? x0 : x1;
+            const auto beside = [&](int row) {
+                return std::any_of(sides[row].begin(), sides[row].end(), [&](std::size_t i) { return std::fabs(places[i][0] - x) < spacing; });
+            };
+            if (beside(2)) start += spacing;
+            if (beside(3)) end -= spacing;
+        }
         std::sort(list.begin(), list.end(), [&](std::size_t a, std::size_t b) {
             return upright ? pending[a].tip[1] < pending[b].tip[1] : pending[a].tip[0] < pending[b].tip[0];
         });
@@ -2039,15 +2052,14 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
         for (const std::size_t i : list) {
             along.push_back(upright ? pending[i].tip[1] : pending[i].tip[0]);
         }
-        for (std::size_t k = 1; k < along.size(); ++k) {
-            along[k] = std::max(along[k], along[k - 1] + spacing);
+        for (std::size_t k = 0; k < along.size(); ++k) {
+            along[k] = std::max(along[k], k == 0 ? start : along[k - 1] + spacing);
         }
         // Pushed past the side's end: back the whole run up.
-        const double end = upright ? y1 : x1 - corner / 2.0;
         if (!along.empty() && along.back() > end) {
-            const double back = along.back() - end;
-            for (double& a : along) {
-                a -= back;
+            double most = end;
+            for (std::size_t k = along.size(); k-- > 0 && along[k] > most; most -= spacing) {
+                along[k] = most;
             }
         }
         for (std::size_t k = 0; k < list.size(); ++k) {
@@ -2055,9 +2067,6 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
                                       : std::array<double, 2>{along[k], side == 2 ? y0 : y1};
         }
     }
-    // Inside the frame.
-    const double inLeft = style.leftMargin + r + 2.0, inRight = picture.width - style.margin - r - 2.0;
-    const double inBottom = style.margin + r + 2.0, inTop = picture.height - style.margin - r - 2.0;
     for (auto& place : places) {
         place[0] = std::clamp(place[0], inLeft, std::max(inLeft, inRight));
         place[1] = std::clamp(place[1], inBottom, std::max(inBottom, inTop));
@@ -2752,12 +2761,41 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                     const auto pa = place(a), pb = place(b);
                     add(line(pa[0], pa[1], pb[0], pb[1], pen), "THREAD");
                 };
+                // A thread is seen where the edge it is cut into is: its bolt's outline, its hole's circle.
+                const ProjectedView* edges = viewProjection(drawing, view);
+                std::optional<EdgeGrid> grid;
+                if (edges != nullptr) {
+                    grid.emplace(*edges, true);
+                }
+                // The parts of 0 to 1 where 'edgeAt' lies on a visible edge, and those where it does not.
+                struct Run {
+                    double from = 0.0, to = 1.0;
+                    bool seen = true;
+                };
+                const auto runs = [&](const auto& edgeAt, double near, bool cutOpen) {
+                    std::vector<Run> found;
+                    if (cutOpen || !grid) {
+                        return std::vector<Run>{Run{}};
+                    }
+                    constexpr int kSteps = 48;
+                    for (int i = 0; i < kSteps; ++i) {
+                        const std::array<double, 2> p = edgeAt((i + 0.5) / kSteps);
+                        const bool seen = grid->onEdge({p[0], p[1]}, near);
+                        if (found.empty() || found.back().seen != seen) {
+                            found.push_back({static_cast<double>(i) / kSteps, 0.0, seen});
+                        }
+                        found.back().to = static_cast<double>(i + 1) / kSteps;
+                    }
+                    return found;
+                };
                 for (const auto& mark : marks) {
                     const double ax = dot(mark.axis, looks.right), ay = dot(mark.axis, upward), ad = dot(mark.axis, looks.eye);
                     const std::array<double, 2> at{dot(mark.origin, looks.right), dot(mark.origin, upward)};
                     const double depth = dot(mark.origin, looks.eye);
                     const double crest = mark.major / 2.0, root = mark.minor / 2.0;
                     const double across = std::hypot(ax, ay);
+                    const double near = 0.1 * crest;
+                    const bool cutOpen = std::any_of(planes.begin(), planes.end(), [&](double plane) { return std::abs(depth - plane) < crest; });
                     if (across < 0.05) {
                         // End on: seen where the thread starts on the viewer's side.
                         if (ad > 0.0 && !mark.through) {
@@ -2772,18 +2810,28 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                         if (view.crop.size() >= 3 && clipToPolygon(at, {at[0] + 1e-6, at[1]}, view.crop).empty()) {
                             continue;
                         }
-                        Item arc;
-                        arc.kind = Item::Kind::Arc;
-                        arc.pen = Pen::Thin;
-                        arc.centre = place(at);
-                        arc.radius = (mark.internal ? crest : root) * scale;
-                        arc.from = 0.5 * kPi + 0.15;
-                        arc.to = 2.0 * kPi - 0.15;
-                        for (int i = 0; i <= 36; ++i) {
-                            const double t = arc.from + (arc.to - arc.from) * i / 36.0;
-                            arc.points.push_back({arc.centre[0] + arc.radius * std::cos(t), arc.centre[1] + arc.radius * std::sin(t)});
+                        const double first = 0.5 * kPi + 0.15, last = 2.0 * kPi - 0.15, edge = mark.internal ? root : crest;
+                        const auto edgeAt = [&](double t) {
+                            const double a = first + (last - first) * t;
+                            return std::array<double, 2>{at[0] + edge * std::cos(a), at[1] + edge * std::sin(a)};
+                        };
+                        for (const Run& run : runs(edgeAt, near, !planes.empty())) {
+                            if (!run.seen && !view.hiddenLines) {
+                                continue;
+                            }
+                            Item arc;
+                            arc.kind = Item::Kind::Arc;
+                            arc.pen = run.seen ? Pen::Thin : Pen::Hidden;
+                            arc.centre = place(at);
+                            arc.radius = (mark.internal ? crest : root) * scale;
+                            arc.from = first + (last - first) * run.from;
+                            arc.to = first + (last - first) * run.to;
+                            for (int i = 0; i <= 36; ++i) {
+                                const double t = arc.from + (arc.to - arc.from) * i / 36.0;
+                                arc.points.push_back({arc.centre[0] + arc.radius * std::cos(t), arc.centre[1] + arc.radius * std::sin(t)});
+                            }
+                            add(std::move(arc), "THREAD");
                         }
-                        add(std::move(arc), "THREAD");
                         continue;
                     }
                     if (across < 0.95) {
@@ -2826,11 +2874,44 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                     const std::array<double, 2> u{ax / across, ay / across}, n{-u[1], u[0]};
                     const double side = mark.internal ? crest : root;
                     const std::array<double, 2> end{at[0] + u[0] * mark.length, at[1] + u[1] * mark.length};
+                    const double bevel = mark.length > 1e-9 ? 1.6 * (crest - root) / mark.length : 0.0;  // the chamfer at its end
+                    std::array<bool, 2> endSeen{};
                     for (const double k : {-1.0, 1.0}) {
-                        thin({at[0] + n[0] * side * k, at[1] + n[1] * side * k}, {end[0] + n[0] * side * k, end[1] + n[1] * side * k},
-                             Pen::Thin);
+                        const auto edgeAt = [&](double t) {
+                            return std::array<double, 2>{at[0] + u[0] * mark.length * t + n[0] * crest * k, at[1] + u[1] * mark.length * t + n[1] * crest * k};
+                        };
+                        std::vector<Run> found = runs(edgeAt, near, mark.internal || cutOpen);
+                        if (found.size() > 1 && !found.front().seen && found.front().to <= bevel + 0.03) {
+                            found.erase(found.begin());
+                            found.front().from = 0.0;
+                        }
+                        if (found.size() > 1 && !found.back().seen && 1.0 - found.back().from <= bevel + 0.03) {
+                            found.pop_back();
+                            found.back().to = 1.0;
+                        }
+                        for (const Run& run : found) {
+                            if (!run.seen && !view.hiddenLines) {
+                                continue;
+                            }
+                            const double from = mark.length * run.from, to = mark.length * run.to;
+                            thin({at[0] + u[0] * from + n[0] * side * k, at[1] + u[1] * from + n[1] * side * k},
+                                 {at[0] + u[0] * to + n[0] * side * k, at[1] + u[1] * to + n[1] * side * k}, run.seen ? Pen::Thin : Pen::Hidden);
+                        }
+                        endSeen[k < 0.0 ? 0 : 1] = found.back().seen;
                     }
-                    thin({end[0] - n[0] * crest, end[1] - n[1] * crest}, {end[0] + n[0] * crest, end[1] + n[1] * crest}, Pen::Visible);
+                    // Where the thread ends: across it, or the half that is seen.
+                    const auto endLine = [&](double from, double to, bool shows) {
+                        if (shows || view.hiddenLines) {
+                            thin({end[0] + n[0] * crest * from, end[1] + n[1] * crest * from}, {end[0] + n[0] * crest * to, end[1] + n[1] * crest * to},
+                                 shows ? Pen::Visible : Pen::Hidden);
+                        }
+                    };
+                    if (endSeen[0] == endSeen[1]) {
+                        endLine(-1.0, 1.0, endSeen[0]);
+                    } else {
+                        endLine(-1.0, 0.0, endSeen[0]);
+                        endLine(0.0, 1.0, endSeen[1]);
+                    }
                 }
             }
         }

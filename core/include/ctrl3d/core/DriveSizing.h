@@ -91,8 +91,10 @@ struct DriveShape {
     // is put so that the shaft runs along +Z from the mounting face: turned about X, Y and Z (degrees, one
     // after another), then shifted (mm).
     std::string model;
-    int holes() const { return holeCount >= 1.0 && holeCount <= 24.0 ? static_cast<int>(holeCount) : 4; }
+    int holes() const { return !holeAngles.empty() ? static_cast<int>(holeAngles.size()) : holeCount >= 1.0 && holeCount <= 24.0 ? static_cast<int>(holeCount) : 4; }
+    std::vector<double> holeAngles;                 // or where each of them stands, degrees
     double holeAt(int i) const {  // rad
+        if (!holeAngles.empty()) return holeAngles[static_cast<std::size_t>(i) % holeAngles.size()] / 57.29577951308232;
         const double turn = 6.28318530717958647693, step = holeStep > 0.0 ? holeStep / 360.0 * turn : turn / holes();
         return (holeAngle > 0.0 ? holeAngle / 360.0 * turn : step / 2.0) + i * step;
     }
@@ -118,6 +120,28 @@ struct DriveShape {
     // 'keyWidth', 'keyOver' over it; its end lies 'recess' behind the mounting face, or 'collarLength' before it.
     double bore = 0.0, boreLength = 0.0;
     double armHole = 0.0, armHeight = 0.0, armFrom = 0.0, armWidth = 0.0;  // the eye against turning: over the axis, behind the mounting face, the eye's width
+    // A shrink disc on the hollow shaft behind the housing, under a cover; the bore then ends under it.
+    double cover = 0.0, coverLength = 0.0;
+    // A flange with straight sides and slots over its corners; the centring let into it.
+    double flangeSide = 0.0, socket = 0.0, socketDepth = 0.0;
+    // Feet at both sides of a housing with parallel shafts, for a wall: the holes run across. Along the output
+    // and up, the front ones 'sideAhead' before the mounting face, the lower ones 'sideLow' under the axis; over
+    // both sides, how thick, how long and how tall.
+    double sideAlong = 0.0, sideUp = 0.0, sideHole = 0.0, sideAhead = 0.0, sideLow = 0.0;
+    double sideWidth = 0.0, sideThick = 0.0, sideLength = 0.0, sideTall = 0.0;
+    bool sideFeet() const { return sideAlong > 0.0 && sideUp > 0.0 && sideHole > 0.0 && sideWidth > 0.0 && sideThick > 0.0 && sideLength > sideAlong && sideTall > 0.0; }
+    // Further gears before the motor: how long they are from the housing to the motor, below and above the
+    // axis they turn, their width; how much lower the motor then stands. Worm gears turn it instead: the
+    // motor lies along the output, 'foreSide' from the housing, 'foreRise' higher, its gears from 'foreFront'
+    // before their middle to 'foreDepth' behind it and the motor from 'foreLength' on.
+    double foreLength = 0.0, foreBelow = 0.0, foreAbove = 0.0, foreWidth = 0.0, foreDrop = 0.0;
+    double foreSide = 0.0, foreRise = 0.0, foreFront = 0.0, foreDepth = 0.0;
+    bool fore() const { return foreLength > 0.0 && foreBelow > 0.0 && foreAbove > 0.0 && foreWidth > 0.0; }
+    bool turned() const { return fore() && foreSide > foreWidth / 2.0 && foreFront > 0.0 && foreDepth > 0.0; }
+    double rear() const {  // of all but the motor, behind the mounting face
+        const double housing = gearFrom + gearDepth + coverLength, tube = hollow() ? recess - collarLength + boreLength : 0.0;
+        return housing > tube ? housing : tube;
+    }
     bool hollow() const { return bore > 0.0 && boreLength > 0.0 && shaft > bore; }
     bool angled() const { return gearFront > 0.0 && gearBack > 0.0 && motorLength > 0.0 && motorDepth > 0.0; }
     bool unit() const { return iec() && gearDepth > 0.0 && gearWidth > 0.0 && gearTop > 0.0 && (feet() ? height : gearBottom) > 0.0 && (angled() || (motorRise > 0.0 && gearLength > gearFrom && gearLength < body)); }
@@ -178,6 +202,8 @@ struct DriveProduct {
     std::size_t motor = 0, gearbox = 0;  // 1 + its place in the catalogue; 0: it is none
 };
 std::vector<DriveProduct> driveProducts(const DriveCatalogue& catalogue);
+// The one of that name, without the others: a library has tens of thousands.
+std::optional<DriveProduct> driveProduct(const DriveCatalogue& catalogue, const std::string& name);
 
 // The choices that carry the load with 'safety' to spare (1.5: half as much
 // again), the least loaded motor size first within the smallest that does.

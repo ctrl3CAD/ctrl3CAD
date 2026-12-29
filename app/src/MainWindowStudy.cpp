@@ -647,7 +647,7 @@ void MainWindow::motionStudy() {
                 const auto key = std::minmax(p.a, p.b);
                 // Two links joined by a joint turn into each other at the joint as they are modelled: not a collision.
                 bool joined = false;
-                for (const auto& j : m_document.joints()) joined = joined || std::minmax(j.base, j.moving) == key;
+                joined = ctrl3d::core::fittedByJoints(m_document.joints(), key.first, key.second);
                 if (joined) continue;
                 auto found = when.find(key);
                 if (found == when.end()) when[key] = {state->line.frames[k].t, state->line.frames[k].t};

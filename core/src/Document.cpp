@@ -1,5 +1,7 @@
 #include "ctrl3d/core/Document.h"
 
+#include "ctrl3d/core/ChainDrive.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -173,6 +175,11 @@ bool Document::removeComponent(ComponentId id) {
     m_components.erase(m_components.begin() + static_cast<std::ptrdiff_t>(*index));
     // Its joints go with it.
     std::erase_if(m_joints, [id](const Joint& joint) { return joint.base == id || joint.moving == id; });
+    for (Joint& joint : m_joints)
+        for (Runner& runner : joint.runners) {
+            std::erase_if(runner.marks, [id](const Runner::Mark& mark) { return mark.component == id; });
+            std::erase_if(runner.still, [id](const Runner::Still& still) { return still.component == id; });
+        }
     m_modified = true;
     return true;
 }
@@ -716,6 +723,14 @@ bool Document::setParams(FeatureId id, std::map<std::string, double> params) {
     Feature* feature = findMutable(id);
     if (feature == nullptr) {
         return false;
+    }
+    if (feature->type == FeatureType::Gear && chain::isWheel(params)) {
+        // What the part says of its wheel - the drawing's table - follows the numbers.
+        for (const auto& [key, value] : chain::wheelProperties(feature->params)) {
+            const auto it = m_properties.find(key);
+            if (it != m_properties.end() && it->second == value) m_properties.erase(it);
+        }
+        for (auto& [key, value] : chain::wheelProperties(params)) m_properties.emplace(key, value);
     }
     feature->params = std::move(params);
     m_modified = true;

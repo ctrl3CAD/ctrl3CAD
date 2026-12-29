@@ -3692,6 +3692,46 @@ TEST_CASE("an assembly's view is exploded in the drawing only, with trails and b
     std::filesystem::remove(assembly);
 }
 
+TEST_CASE("balloons stay apart where the sheet's edge cuts their columns and rows off") {
+    Server server;
+    std::vector<std::string> bolts;
+    for (int i = 0; i < 6; ++i) {
+        const json bolt = call(server, "toolbox_part", {{"kind", "hex_bolt"}, {"size", "M8"}, {"length", 20.0 + 5.0 * i}});
+        if (!bolt["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        bolts.push_back(tempFile(("ctrl3d_apart_" + std::to_string(i) + ".ctrl3d").c_str()));
+        call(server, "save_document", {{"path", bolts.back()}});
+    }
+    call(server, "new_assembly", {{"name", "Row"}});
+    for (int i = 0; i < 6; ++i) {
+        call(server, "add_component", {{"path", bolts[i]}, {"position", {0.0, 14.0 * i, 0.0}}});
+    }
+    const std::string assembly = tempFile("ctrl3d_apart.ctrl3dasm"), drawing = tempFile("ctrl3d_apart.ctrl3ddrw");
+    call(server, "save_document", {{"path", assembly}});
+    const json sheet = call(server, "new_drawing", {{"model", assembly}, {"scale", "1:1"}})["sheets"][0];
+    const json view = sheet["views"][0]["id"];
+    call(server, "set_drawing_view", {{"id", view}, {"position", {70.0, sheet["size"][1].get<double>() - 60.0}}});
+    CHECK(call(server, "auto_balloons", {{"view", view}})["added"].size() == 6);
+    call(server, "save_document", {{"path", drawing}});
+    std::ifstream file(drawing);
+    const json saved = json::parse(file)["drawing"]["sheets"][0]["annotations"];
+    REQUIRE(saved.size() == 6);
+    for (std::size_t i = 0; i < saved.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            const double dx = saved[i]["place"][0].get<double>() - saved[j]["place"][0].get<double>();
+            const double dy = saved[i]["place"][1].get<double>() - saved[j]["place"][1].get<double>();
+            CHECK(std::hypot(dx, dy) > 14.0);  // a balloon of 14 mm, scale 1:1
+        }
+    }
+    file.close();
+    for (const std::string& path : bolts) {
+        std::filesystem::remove(path);
+    }
+    std::filesystem::remove(assembly);
+    std::filesystem::remove(drawing);
+}
+
 TEST_CASE("drawings get centre lines on the axes of holes and shafts seen from the side, not on fillets") {
     const auto lengthOf = [](const json& line) {
         return std::hypot(line[2].get<double>() - line[0].get<double>(), line[3].get<double>() - line[1].get<double>());
@@ -3891,6 +3931,52 @@ TEST_CASE("circles about one centre keep their own diameters, and repeated threa
         CHECK(written.find(number, first + 1) == std::string::npos);
     }
     std::filesystem::remove(part), std::filesystem::remove(svg);
+}
+
+TEST_CASE("the thread of a bolt inside another part is not drawn, of one that sticks out it is", "[drawing]") {
+    // A bolt M8 x 40 with its head on a block of the given height: the lines of its thread on the paper.
+    const auto threadLines = [](double height, bool hidden) -> std::optional<std::size_t> {
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 60, 0}, {60, 0, 60, 40}, {60, 40, 0, 40}, {0, 40, 0, 0}}}});
+        const json block = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", height}});
+        if (!block["model"]["exactKernel"].get<bool>()) {
+            return std::nullopt;
+        }
+        const json circle = call(server, "add_sketch", {{"plane", "Top"}, {"offset", height}, {"circles", {{30, 20, 4.5}}}});
+        call(server, "cut", {{"sketch", circle["id"]}, {"depth", height}, {"through", true}});
+        const std::string plate = tempFile("ctrl3d_thread_plate.ctrl3d"), bolt = tempFile("ctrl3d_thread_bolt.ctrl3d");
+        const std::string assembly = tempFile("ctrl3d_thread_pair.ctrl3dasm"), paper = tempFile("ctrl3d_thread_pair.dxf");
+        call(server, "save_document", {{"path", plate}});
+        call(server, "toolbox_part", {{"kind", "hex_bolt"}, {"size", "M8"}, {"length", 40.0}});
+        call(server, "save_document", {{"path", bolt}});
+        call(server, "new_assembly", {{"name", "Pair"}});
+        call(server, "add_component", {{"path", plate}});
+        call(server, "add_component", {{"path", bolt}, {"position", {30.0, height, -20.0}}});
+        call(server, "save_document", {{"path", assembly}});
+        const json drawing = call(server, "new_drawing", {{"model", assembly}, {"scale", "1:1"}});
+        if (hidden) {
+            call(server, "set_drawing_view", {{"id", drawing["sheets"][0]["views"][0]["id"]}, {"hidden_lines", true}});
+        }
+        call(server, "export_drawing", {{"path", paper}});
+        std::ifstream in(paper);
+        std::size_t count = 0;
+        for (std::string line; std::getline(in, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            count += line == "THREAD" ? 1 : 0;
+        }
+        in.close();
+        for (const std::string& path : {plate, bolt, assembly, paper}) {
+            std::filesystem::remove(path);
+        }
+        return count;
+    };
+    const auto inside = threadLines(60.0, false);
+    if (!inside) {
+        return;
+    }
+    const auto out = threadLines(12.0, false), dashed = threadLines(60.0, true);
+    CHECK(*out >= *inside + 4);     // two views from the side, both flanks
+    CHECK(*dashed >= *inside + 3);  // the hidden lines of a view show it
 }
 
 TEST_CASE("threads are drawn where broken-out and aligned sections open them") {
@@ -4784,6 +4870,16 @@ TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks
     const json made = call(server, "linear_axis", {{"name", "X"}, {"size", 20}, {"stroke", 300}, {"folder", folder.string()}});
     CHECK(made["partsSaved"].get<int>() >= 7);
     CHECK(made["model"]["components"].get<int>() >= 12);
+    // Nothing cuts into anything else, the carriages stand clear of their rails.
+    for (const int size : {15, 20, 25, 30, 35, 45}) {
+        call(server, "new_assembly");
+        call(server, "linear_axis", {{"name", "X"}, {"size", size}, {"stroke", 200}, {"folder", folder.string()}});
+        const json together = call(server, "collisions");
+        for (const json& pair : together["pairs"]) {
+            INFO(size << ": " << pair.dump());
+            CHECK(pair["fitted"].get<bool>());
+        }
+    }
     const json check = call(server, "linear_check", {{"size", 15}, {"rails", 1}, {"carriages", 2}, {"load", 500}, {"at_across", 40},
                                                      {"screw", 12}, {"lead", 4}, {"span", 400}, {"axial_load", 300}});
     CHECK(check["guide"]["rollMoment"].get<double>() == Catch::Approx(20.0));

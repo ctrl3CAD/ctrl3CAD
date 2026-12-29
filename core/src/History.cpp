@@ -258,6 +258,19 @@ void SetAssemblyCommand::undo(Document& document) {
     }
 }
 
+bool SetMechanismCommand::redo(Document& document) {
+    m_oldComponents = document.components();
+    m_oldJoints = document.joints();
+    if (document.setAssembly(m_components, document.mates()) && document.setJoints(m_joints)) return true;
+    undo(document);
+    return false;
+}
+
+void SetMechanismCommand::undo(Document& document) {
+    document.setAssembly(m_oldComponents, document.mates());
+    document.setJoints(m_oldJoints);
+}
+
 bool SetPosesCommand::redo(Document& document) {
     m_old = document.poses();
     if (!document.setPoses(m_poses)) {

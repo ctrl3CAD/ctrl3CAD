@@ -87,6 +87,17 @@ const char* const kUnits = R"({"maker":"Maker","source":"s","motors":[
     {"name":"worm","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"frame":165,"box_height":142,"box_width":114,"box_length":114,"box_from":47,"motor_length":240,"gear_front":50,"gear_back":70,"gear_width":120,"gear_depth":78,"motor_drop":14,"shaft":50,"bore":35,"bore_length":83,"key_width":10,"key_over":38.3,"gear_length":100,"motor_depth":41.5,"gear_from":2.5,"shaft_height":100,"gear_top":60,"foot_across":80,"foot_along":100,"foot_hole":9,"foot_front":40,"foot_thickness":10,"foot_width":120,"foot_length":96,"body_length":80.5}},
     {"name":"side","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"frame":165,"box_height":142,"box_width":114,"box_length":114,"box_from":47,"motor_length":261,"gear_front":100,"gear_back":189,"gear_width":289,"gear_depth":172,"motor_drop":14,"shaft":50,"bore":35,"bore_length":180,"key_width":10,"key_over":38.3,"motor_depth":86,"gear_bottom":143,"gear_top":105,"collar_length":4,"bolt_circle":130,"thread":8,"thread_depth":13,"hole_count":7,"hole_angle":135,"hole_step":45,"body_length":172}}]})";
 
+// Fewer and more gears, and the other ways to hold them.
+const char* const kForms = R"({"maker":"Maker","source":"s","motors":[
+    {"name":"single stage","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"shaft":15,"shaft_length":30,"shaft_thread":5,"shaft_thread_depth":12.5,"key_width":5,"key_height":5,"key_length":25,"key_end":2.5,"key_over":17,"frame":145,"box_height":124,"box_width":100,"box_length":100,"box_from":20,"motor_rise":31.5,"body_length":314,"gear_length":100,"gear_width":136,"gear_top":98.5,"shaft_height":50,"foot_across":110,"foot_along":80,"foot_from_shaft":29,"foot_hole":7,"foot_end":8,"foot_width":136,"foot_length":95,"foot_pad":28,"foot_thickness":15}},
+    {"name":"gears before gears","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"shaft":130,"shaft_length":250,"shaft_thread":24,"shaft_thread_depth":50,"key_width":32,"key_height":18,"key_length":220,"key_end":15,"key_over":137,"frame":145,"box_height":124,"box_width":100,"box_length":100,"box_from":36,"body_length":1232,"gear_width":600,"gear_top":264,"gear_bottom":442,"flange_round":550,"flange_thickness":32,"pilot":450,"pilot_height":5,"bolt_circle":500,"hole":18,"hole_count":8,"fore_length":368,"fore_below":212,"fore_above":125,"fore_width":260,"fore_drop":42.5,"gear_length":634}},
+    {"name":"shrink disc","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"frame":228,"box_height":179,"box_width":114,"box_length":114,"box_from":38,"gear_depth":262,"gear_width":344,"gear_bottom":167,"gear_top":403,"motor_rise":281,"arm_height":357,"arm_hole":26,"arm_width":35,"bore":70,"shaft":100,"bore_length":370,"gear_from":7,"gear_length":247.5,"arm_from":57.5,"pilot":230,"pilot_height":4,"collar":300,"bolt_circle":265,"thread":12,"thread_depth":20,"hole_count":8,"collar_length":12.5,"cover":194,"cover_length":110,"body_length":601.5}},
+    {"name":"wall","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"frame":184,"box_height":147,"box_width":114,"box_length":114,"box_from":46,"gear_depth":162,"gear_width":226,"gear_bottom":106,"gear_top":278,"motor_rise":178,"arm_height":250,"arm_hole":14,"arm_width":18,"shaft":45,"shaft_length":90,"shaft_thread":16,"shaft_thread_depth":36,"key_width":14,"key_height":9,"key_over":48.5,"key_length":80,"key_end":5,"gear_from":6,"gear_length":151,"arm_from":39,"side_along":195,"side_up":125,"side_thickness":25,"side_length":225,"side_height":40,"side_hole":13,"side_low":62,"side_ahead":11,"side_width":236,"body_length":447}},
+    {"name":"square flange","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"frame":183,"box_height":147,"box_width":114,"box_length":114,"box_from":26,"gear_front":86,"gear_back":114,"motor_length":276,"gear_depth":125,"gear_width":200,"gear_top":112,"motor_depth":107,"gear_from":44.5,"gear_length":150,"motor_rise":75,"gear_bottom":86,"body_length":169.5,"shaft":35,"shaft_length":70,"shaft_thread":12,"shaft_thread_depth":28,"key_width":10,"key_height":8,"key_over":38,"flange_round":170,"flange_thickness":12,"bolt_circle":200,"hole":14,"flange_side":170,"socket":130,"socket_depth":6}},
+    {"name":"worm before worm","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"frame":130,"box_height":116,"box_width":100,"box_length":100,"box_from":12,"gear_front":60,"gear_back":71,"motor_length":192,"gear_depth":92,"gear_width":131,"gear_top":70,"motor_depth":48.5,"gear_from":2.5,"motor_rise":50,"shaft_height":63,"foot_along":100,"foot_across":80,"foot_front":40,"foot_hole":9,"foot_thickness":12,"body_length":94.5,"bore":25,"shaft":40,"bore_length":97,"key_width":8,"key_over":28.3,"foot_width":120,"foot_length":120,"fore_side":66.5,"fore_rise":31,"fore_front":40,"fore_depth":57,"fore_length":86.5,"fore_below":40,"fore_above":50,"fore_width":63}},
+    {"name":"bevel, gears before it","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"frame":145,"box_height":124,"box_width":100,"box_length":100,"box_from":36,"gear_front":200,"gear_back":368,"motor_length":230,"gear_depth":340,"gear_width":568,"gear_top":194,"motor_depth":177,"gear_from":7,"motor_drop":55.7,"shaft_height":315,"foot_along":270,"foot_across":280,"foot_front":95,"foot_from_shaft":42,"foot_hole":33,"foot_thickness":42,"body_length":347,"shaft":90,"shaft_length":170,"shaft_thread":24,"shaft_thread_depth":50,"key_width":25,"key_height":14,"key_over":95,"key_length":140,"key_end":15,"fore_length":219,"fore_below":155,"fore_above":103,"fore_width":210}},
+    {"name":"threads apart","type":"geared","rated_torque":100,"rated_speed":100,"ratio":14,"size":{"frame":130,"box_height":116,"box_width":100,"box_length":100,"box_from":16,"gear_depth":118,"gear_width":160,"gear_bottom":79,"gear_top":177,"motor_rise":114,"arm_height":158,"arm_hole":14,"arm_width":12,"bore":25,"shaft":45,"bore_length":120,"key_width":8,"key_over":28.3,"pilot":80,"pilot_height":3,"collar":110,"bolt_circle":94,"thread":8,"thread_depth":16,"hole_angles":[90,168,245,295,12],"gear_from":9,"gear_length":127,"arm_from":40.5,"recess":9,"body_length":323}}]})";
+
 }  // namespace
 
 TEST_CASE("An IEC motor with feet or a flange", "[product][drawing]") {
@@ -99,6 +110,8 @@ TEST_CASE("An IEC motor with feet or a flange", "[product][drawing]") {
     REQUIRE(products.size() == 2);
     CHECK(products[0].name == "M 132 B3");
     CHECK(products[1].name == "M 132 B5");
+    CHECK(core::driveProduct(*catalogue, "M 132 B5")->shape.disc == products[1].shape.disc);
+    CHECK_FALSE(core::driveProduct(*catalogue, "M 132"));
     CHECK(products[1].motor == 1);
     const auto kernel = geom::createKernel();
     geom::DrawingBuilder builder(*kernel, load);
@@ -269,6 +282,74 @@ TEST_CASE("Geared motors with parallel shafts, bevel and worm gears", "[product]
     const core::DriveShape side = products[5].shape;
     CHECK(side.holeAt(0) == Approx(std::acos(-1.0) * 0.75));
     CHECK(side.holeAt(6) == Approx(std::acos(-1.0) * 2.25));
+}
+
+TEST_CASE("Geared motors with one stage, with gears before their gears, shrink discs, side feet and slots", "[product][drawing]") {
+    const Folder folder("ctrl3d_product_forms");
+    const auto catalogue = io::readDrives(kForms);
+    REQUIRE(catalogue);
+    const auto products = core::driveProducts(*catalogue);
+    struct Wanted {
+        std::vector<double> dimensions;
+        std::array<double, 6> box;
+    };
+    const Wanted wanted[] = {
+        {{344, 30, 80, 98.5, 50, 110, 136, 31.5, 145, 124}, {-72.5, -50, -314, 124, 104, 30}},
+        {{1482, 250, 634, 368, 42.5, 442, 264, 600, 450, 550}, {-300, -442, -1232, 300, 275, 250}},
+        {{614, 269, 110, 12.5, 4, 230, 281, 357, 344, 228}, {-172, -167, -601.5, 179, 403, 12.5}},
+        {{537, 90, 168, 195, 125, 226, 236, 178, 250, 184}, {-118, -106, -447, 147, 278, 90}},
+        {{512, 70, 169.5, 107, 12, 170, 86, 114, 112, 75, 183}, {-86, -86, -198.5, 426, 166.5, 70}},
+        {{327, 137.5, 81, 130, 60, 71, 40, 100}, {-60, -63, -327, 253.5, 146, 11.5}},
+        {{1017, 170, 347, 42, 270, 219, 368, 200, 185, 95, 55.7, 145}, {-200, -315, -347, 817, 194, 170}},
+        {{323, 127, 3, 80, 114, 158, 177, 79, 160}, {-80, -79, -323, 116, 179, 3}}};
+    REQUIRE(products.size() == std::size(wanted));
+    const auto kernel = geom::createKernel();
+    geom::DrawingBuilder builder(*kernel, load);
+    std::string error;
+    for (std::size_t at = 0; at < products.size(); ++at) {
+        const core::DriveProduct& each = products[at];
+        INFO(each.name);
+        CHECK(each.shape.known());
+        CHECK(each.shape.fore() == (at == 1 || at == 5 || at == 6));
+        CHECK(each.shape.turned() == (at == 5));
+        CHECK(each.shape.sideFeet() == (at == 3));
+        const auto part = core::drivePart(each.shape, each.name);
+        REQUIRE(part);
+        const std::string file = (folder.path / (std::to_string(at) + ".ctrl3d")).string();
+        REQUIRE(io::save(*part, file, error));
+        const core::Document sheet = geom::driveDrawing(builder, file, each.shape);
+        const auto all = values(sheet.drawing());
+        for (const double value : wanted[at].dimensions) {
+            INFO(value);
+            CHECK(has(all, value));
+        }
+        CHECK(builder.draw(sheet.drawing(), 0).lost.empty());
+        if (!kernel->isExact()) continue;
+        const auto built = geom::buildModel(*kernel, *part);
+        CHECK(built.errors.empty());
+        CHECK(kernel->solids(built.shape) == 1);
+        const auto mesh = kernel->tessellate(built.shape);
+        REQUIRE_FALSE(mesh.positions.empty());
+        double low[3] = {1e9, 1e9, 1e9}, high[3] = {-1e9, -1e9, -1e9};
+        for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3)
+            for (std::size_t k = 0; k < 3; ++k) low[k] = std::min(low[k], double(mesh.positions[i + k])), high[k] = std::max(high[k], double(mesh.positions[i + k]));
+        for (std::size_t k = 0; k < 3; ++k) {
+            INFO(k);
+            CHECK(low[k] == Approx(wanted[at].box[k]).margin(0.6));
+            CHECK(high[k] == Approx(wanted[at].box[k + 3]).margin(0.6));
+        }
+    }
+    // Threads that stand anywhere.
+    const core::DriveShape apart = products[7].shape;
+    REQUIRE(apart.holes() == 5);
+    CHECK(apart.holeAt(1) == Approx(std::acos(-1.0) * 168.0 / 180.0));
+    // No keyway under a shrink disc.
+    CHECK(products[2].shape.keyWidth == 0.0);
+    const auto one = core::driveProduct(*catalogue, "wall");
+    REQUIRE(one);
+    CHECK(one->motor == 4);
+    CHECK(one->shape.sideFeet());
+    CHECK_FALSE(core::driveProduct(*catalogue, "wal"));
 }
 
 TEST_CASE("A flange with eight holes", "[product][drawing]") {

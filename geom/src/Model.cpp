@@ -3613,7 +3613,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
 
         if (feature.type == core::FeatureType::Gear) {
             std::string why;
-            const Shape gear = gearSolid(kernel, core::gear::specOf(feature.params), &why);
+            const Shape gear = core::chain::isWheel(feature.params) ? wheelSolid(kernel, core::chain::wheelForm(feature.params), &why)
+                                                                    : gearSolid(kernel, core::gear::specOf(feature.params), &why);
             if (gear.isNull()) {
                 fail(why);
             } else if (result.shape.isNull()) {
