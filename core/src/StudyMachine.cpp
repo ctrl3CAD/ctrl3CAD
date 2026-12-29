@@ -18,6 +18,20 @@ namespace machine {
 
 void addMachineTexts(std::vector<const char*>& names, std::vector<const char*>& notes) {
     static const char* const kNames[] = {
+        FIELD("Clamping element %1"),
+        FIELD("Arm"),
+        FIELD("Barrel"),
+        FIELD("Cap"),
+        FIELD("Channel"),
+        FIELD("Disc"),
+        FIELD("Foot"),
+        FIELD("Grip"),
+        FIELD("Leaf"),
+        FIELD("Leg"),
+        FIELD("Plate"),
+        FIELD("Sheet"),
+        FIELD("Tube"),
+        FIELD("Wires"),
         FIELD("Anchor M10 x 90"),
         FIELD("Belt"),
         FIELD("Belt conveyor"),
@@ -85,7 +99,7 @@ void addMachineTexts(std::vector<const char*>& names, std::vector<const char*>& 
     };
     static const char* const kNotes[] = {
         FIELD("a load, a mass or a key lies off the shaft"),
-        FIELD("a slider mate between rod and body with limits of the stroke makes it move in Motion"),
+        FIELD("the rod slides in the body by a joint: play its motion on the Motion tab"),
         FIELD("bearing A does not fit the shaft's diameter where it stands"),
         FIELD("bearing B does not fit the shaft's diameter where it stands"),
         FIELD("every force needs its place and its size both ways"),

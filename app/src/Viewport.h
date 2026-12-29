@@ -123,6 +123,8 @@ public:
         }
         return all;
     }
+    // Selects these and nothing else.
+    void selectFaces(const std::vector<int>& faces);
     // The point of the model that the last click on a face hit, and the
     // direction from the model towards the eye.
     QVector3D pickedPoint() const { return m_pickedPoint; }

@@ -1051,8 +1051,13 @@ QWidget* MainWindow::buildRibbon() {
     machineAction("machine-fence", "fence", tr("Machine Fence"), tr("Posts, mesh panels and doors round a machine, held against ISO 13857"), "machine_fence");
     machineAction("machine-distance", "safety-distance", tr("Safety Distance"), tr("How far a hazard has to be from a fence, a light curtain or a door (ISO 13857, ISO 13855)"), "safety_distance");
     machineAction("machine-tolerance", "tolerance-chain", tr("Tolerance Chain"), tr("The gap that is left when parts go together, worst case and statistical"), "tolerance_chain");
+    machine->addSeparator();
+    QAction* stressAction = makeAction("part-stress", "part-stress", tr("Strength of the Part"), tr("The part held at some faces and loaded at others: stresses, how far it bends, its natural frequencies"));
+    connect(stressAction, &QAction::triggered, this, &MainWindow::showPartStress);
+    machine->addAction(stressAction);
 
     QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
+    evaluate->addAction(stressAction);
     evaluate->addAction(m_dimensionAction);  // outside a sketch it measures the model
     // Its key works on every tab, not only where its button is on show.
     addAction(m_dimensionAction);

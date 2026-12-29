@@ -58,6 +58,7 @@
 #include "ctrl3d/geom/ProductDrawing.h"
 #include "ctrl3d/geom/Bill.h"
 #include "ctrl3d/geom/NcExport.h"
+#include "ctrl3d/geom/PartStress.h"
 #include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/DxfImport.h"
 #include "ctrl3d/geom/Nesting.h"
@@ -3636,6 +3637,7 @@ struct Server::Impl {
         addToolbox();
         addSteelStudies(core::steelStudies, false);
         addSteelStudies(core::machineStudies, true);
+        addStrength();
         registerPipingTools();
         addDrawings();
 
@@ -4765,6 +4767,131 @@ struct Server::Impl {
     }
 
     // ---- Piping ---------------------------------------------------------------------------
+
+    // ---- Strength of a part ---------------------------------------------------------------
+
+    void addStrength() {
+        add("stress_analysis",
+            "Finite elements for the open part (one body; a welded frame too): stresses, deformation and reactions under forces, or its natural frequencies. The body is "
+            "filled with a grid of brick elements, nothing has to be meshed. 'held' [face...] are the faces that cannot move; a face is its number or a point [x, y, z] on or "
+            "near it. 'loads' [{faces, force [x, y, z] N spread over them, pressure N/mm² against them}]; 'gravity' [x, y, z] m/s² adds its own weight. 'material' is one of "
+            "those it lists when misspelt (S235), or 'E' N/mm², 'nu', 'density' g/cm³, 'yield' N/mm². 'cells' about how many bricks (60000; more is finer and slower, compare "
+            "two for a stress at a notch). 'modes' n answers the lowest n natural frequencies instead. 'picture' (*.png) draws the stress ('show' \"stress\", \"moved\", or "
+            "\"mode 1\"...), moved 'scale' times (0: so that it shows), seen from 'yaw' and 'pitch' degrees.",
+            objectSchema({{"held", {{"type", "array"}}}, {"loads", {{"type", "array"}, {"items", {{"type", "object"}}}}}, {"gravity", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"material", {{"type", "string"}}}, {"E", {{"type", "number"}}}, {"nu", {{"type", "number"}}}, {"density", {{"type", "number"}}}, {"yield", {{"type", "number"}}},
+                          {"cells", {{"type", "integer"}, {"minimum", 500}, {"maximum", 2000000}}}, {"modes", {{"type", "integer"}, {"minimum", 0}, {"maximum", 20}}},
+                          {"picture", {{"type", "string"}}}, {"show", {{"type", "string"}}}, {"scale", {{"type", "number"}}}, {"yaw", {{"type", "number"}}}, {"pitch", {{"type", "number"}}}},
+                         {"held"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Part) throw ToolError("Open the part: an assembly's parts are worked out one by one");
+                const geom::BuildResult built = geom::buildModel(*kernel, document, 0, &buildCache);
+                if (built.shape.isNull()) throw ToolError("There is no body");
+                geom::StressInput in;
+                in.cells = args.value("cells", 60000);
+                in.modes = args.value("modes", 0);
+                const geom::Mesh plain = kernel->tessellate(built.shape), mesh = geom::stressMesh(plain, in.cells);
+                const std::uint32_t faces = plain.triangleFace.empty() ? 0 : *std::max_element(plain.triangleFace.begin(), plain.triangleFace.end()) + 1;
+                const auto vec = [](const json& v, const char* what) {
+                    if (!v.is_array() || v.size() != 3 || !v[0].is_number() || !v[1].is_number() || !v[2].is_number()) throw ParamError(std::string("'") + what + "' must be [x, y, z]");
+                    return std::array<double, 3>{v[0].get<double>(), v[1].get<double>(), v[2].get<double>()};
+                };
+                const auto facesOf = [&](const json& list, const char* what) {
+                    if (!list.is_array() || list.empty()) throw ParamError(std::string("'") + what + "' must be a list of faces");
+                    std::vector<std::uint32_t> out;
+                    for (const json& each : list) {
+                        if (each.is_array()) {
+                            out.push_back(geom::faceNear(plain, vec(each, what)));
+                        } else {
+                            if (!each.is_number_integer() || each.get<std::int64_t>() < 0 || each.get<std::int64_t>() >= faces) throw ParamError(std::string("'") + what + "': the part has faces 0 to " + std::to_string(faces - 1));
+                            out.push_back(each.get<std::uint32_t>());
+                        }
+                    }
+                    return out;
+                };
+                in.held = facesOf(args.at("held"), "held");
+                json used = {{"held", in.held}};
+                for (const json& each : args.value("loads", json::array())) {
+                    geom::StressLoad load;
+                    load.faces = facesOf(each.value("faces", json()), "faces");
+                    if (each.contains("force")) load.force = vec(each["force"], "force");
+                    load.pressure = each.value("pressure", 0.0);
+                    used["loads"].push_back(load.faces);
+                    in.loads.push_back(std::move(load));
+                }
+                if (args.contains("gravity")) in.gravity = vec(args["gravity"], "gravity");
+                double yield = 235.0;
+                const std::string wanted = args.value("material", std::string("S235"));
+                std::string names;
+                bool known = false;
+                for (const geom::StressSteel& each : geom::stressMaterials()) {
+                    names += (names.empty() ? "" : ", ") + std::string(each.name);
+                    if (wanted == each.name) in.material = each.material, yield = each.yield, known = true;
+                }
+                if (!known) throw ParamError("'material' is one of " + names);
+                in.material.E = args.value("E", in.material.E), in.material.nu = args.value("nu", in.material.nu), in.material.density = args.value("density", in.material.density), yield = args.value("yield", yield);
+                if (in.material.E <= 0 || in.material.nu < 0 || in.material.nu >= 0.495 || in.material.density <= 0 || yield <= 0) throw ParamError("a material has a positive E, density and yield and a nu of 0 to 0.49");
+                const geom::StressResult r = geom::partStress(mesh, in);
+                if (!r.error.empty()) throw ToolError("It cannot be worked out: " + r.error);
+                const auto round = [](double v, double k) { return std::round(v * k) / k; };
+                const auto place = [&](const std::array<double, 3>& p) { return json{round(p[0], 100), round(p[1], 100), round(p[2], 100)}; };
+                json out = {{"cells", r.cells}, {"cell_size", round(r.cell, 1000)}, {"mass_kg", round(r.mass, 1e4)}, {"faces", used}};
+                if (in.modes > 0) {
+                    for (const double f : r.frequencies) out["frequencies_hz"].push_back(round(f, 100));
+                } else {
+                    out["largest_stress"] = {{"value", round(r.worst, 100)}, {"at", place(r.worstAt)}};
+                    out["largest_stress_away_from_held"] = {{"value", round(r.worstAway, 100)}, {"at", place(r.worstAwayAt)}};
+                    out["yield"] = yield;
+                    out["safety"] = round(yield / std::max(r.worst, 1e-9), 100);
+                    out["largest_movement"] = {{"mm", round(r.largest, 1e5)}, {"at", place(r.largestAt)}};
+                    out["reaction_n"] = place({-r.applied[0], -r.applied[1], -r.applied[2]});
+                    out["notes"] = {"Right at a held face and in a sharp inner corner the stress is as high as the grid is fine: judge it a little away from there, or round the corner"};
+                }
+                if (const std::string path = args.value("picture", std::string()); !path.empty()) {
+                    std::string show = args.value("show", in.modes > 0 ? std::string("mode 1") : std::string("stress"));
+                    std::vector<float> values, moved = r.moved;
+                    double top = 0.0;
+                    const auto lengths = [](const std::vector<float>& field) {
+                        std::vector<float> each;
+                        for (std::size_t i = 0; i + 2 < field.size(); i += 3) each.push_back(std::hypot(field[i], field[i + 1], field[i + 2]));
+                        return each;
+                    };
+                    if (in.modes > 0) {
+                        const int mode = show.rfind("mode ", 0) == 0 ? std::atoi(show.c_str() + 5) : 1;
+                        if (mode < 1 || mode > static_cast<int>(r.shapes.size())) throw ParamError("'show' must be \"mode 1\" to \"mode " + std::to_string(r.shapes.size()) + "\"");
+                        moved = r.shapes[static_cast<std::size_t>(mode - 1)], values = lengths(moved), top = 1.0;
+                    } else if (show == "moved") {
+                        values = lengths(moved), top = r.largest;
+                    } else if (show == "stress") {
+                        values = r.stress, top = r.worst;
+                    } else {
+                        throw ParamError("'show' is \"stress\", \"moved\" or \"mode 1\"...");
+                    }
+                    double scale = args.value("scale", 0.0);
+                    if (scale <= 0.0) {
+                        // A twentieth of the part's size.
+                        std::array<float, 3> low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
+                        for (std::size_t i = 0; i < mesh.positions.size(); ++i) low[i % 3] = std::min(low[i % 3], mesh.positions[i]), high[i % 3] = std::max(high[i % 3], mesh.positions[i]);
+                        scale = 0.05 * std::hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / (in.modes > 0 ? 1.0 : std::max(r.largest, 1e-12));
+                    }
+                    geom::StressView view;
+                    view.yaw = args.value("yaw", 35.0), view.pitch = args.value("pitch", 25.0);
+                    constexpr int W = 1200, H = 800;
+                    const auto rgb = geom::stressPicture(mesh, values, top, moved, scale, view, W, H);
+                    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(W * H));
+                    for (std::size_t i = 0; i < pixels.size(); ++i) pixels[i] = 0xFF000000u | static_cast<std::uint32_t>(rgb[3 * i]) << 16 | static_cast<std::uint32_t>(rgb[3 * i + 1]) << 8 | rgb[3 * i + 2];
+                    // The scale of colours at the right edge, 0 at the bottom, 'top' over it.
+                    for (int y = 0; y < 400; ++y)
+                        for (int x = W - 50; x < W - 25; ++x) {
+                            const auto c = geom::stressColour(1.0 - y / 399.0);
+                            pixels[static_cast<std::size_t>((y + 200) * W + x)] = 0xFF000000u | static_cast<std::uint32_t>(c[0]) << 16 | static_cast<std::uint32_t>(c[1]) << 8 | c[2];
+                        }
+                    if (!view::writePng(pixels, W, H, path)) throw ToolError("Cannot write " + path);
+                    out["picture"] = {{"path", path}, {"red_is", round(top, 1e5)}, {"moved_times", round(scale, 100)}};
+                }
+                return out;
+            });
+    }
 
     // The checks of a steel structure and of machine elements, each a tool made of its own list of fields.
     void addSteelStudies(std::vector<std::unique_ptr<core::SteelStudy>> (*studies)(), bool machine) {

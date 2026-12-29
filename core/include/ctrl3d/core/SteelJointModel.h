@@ -86,6 +86,14 @@ struct JointView {
     std::optional<std::array<Vec3d, 2>> cut{};
 };
 
+// One of its parts slides along another: a joint of the assembly, with a motion there and back.
+struct JointSlide {
+    std::size_t base = 0, moving = 0;  // the parts, by their first pieces
+    std::string name;
+    Vec3d point{0.0, 0.0, 0.0}, direction{1.0, 0.0, 0.0};
+    double travel = 0.0, seconds = 1.0;
+};
+
 struct JointModel {
     std::string name;
     std::vector<JointPart> parts;
@@ -99,6 +107,7 @@ struct JointModel {
     std::vector<JointModel> also{};
     bool apart = false;         // one of those with part files of its own, in a folder of its name
     std::string drawnAs{};      // the one of them that stands for this model in its own views (the steel without its cladding)
+    std::vector<JointSlide> slides{};
     // What the model leaves open, for the user to know.
     std::vector<std::string> notes;
 };

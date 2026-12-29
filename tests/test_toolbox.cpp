@@ -69,8 +69,14 @@ TEST_CASE("Every toolbox part builds in every size", "[toolbox]") {
                             entry.group == ToolboxGroup::Bearings || entry.group == ToolboxGroup::Units;
                 const bool sample = size == "M3" || size == "M8" || size == "M20" || size == "608" ||
                                     size == "6204" || size == "205";
-                if (slow && (!sample || (standard == Standard::Din && size != "M8"))) {
+                if (slow && entry.kind < ToolboxKind::AngularBearing && (!sample || (standard == Standard::Din && size != "M8"))) {
                     continue;
+                }
+                // The parts of machines: the middle size stands for each kind.
+                if (entry.kind >= ToolboxKind::AngularBearing) {
+                    const auto all = toolboxSizes(entry.kind);
+                    if (size != all[all.size() / 2]) continue;
+                    slow = false;
                 }
                 if (!slow && standard == Standard::Din) {
                     continue;  // the same bodies under another name

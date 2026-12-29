@@ -13,6 +13,15 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Sprockets, pulleys, sheaves and taper bushes as parts, with drawings and DXF.
 - MCP: `chain`, `belt`, `lift_chain`, `cable_carrier`.
 
+### Machine elements
+- A Machine tab with what a machine is built of, worked out and modelled: shafts (DIN 743, deflection, critical speed, workshop drawing), bearing life (ISO 281), keys, press fits, splines, clamping elements, couplings, preloaded bolts (VDI 2230), O-ring grooves, springs, gas springs, shock absorbers, pneumatic cylinders, grippers and suction cups.
+- Belt, roller and chain conveyors from length, width, load and speed, with a geared motor chosen from the library, legs, drive and drawing.
+- Machine fences with doors, safety distances (ISO 13857, ISO 13855) and tolerance chains.
+- Strength of a part by finite elements: stresses, movement and natural frequencies of the open part, its faces held and loaded.
+- The library has bearings of all kinds, shaft nuts, collars, seals, springs, cylinders with their mountings, grippers, clamps, plungers, handles, hinges, feet and castors.
+- A cylinder's model moves: its rod slides in the body, with a motion there and back.
+- MCP: `stress_analysis` and one tool for every machine element.
+
 ### Parts and the window
 - Colours of single faces: saved, written to STEP, and kept on their face when a later change renumbers the faces.
 - Opacity of parts, 5 to 100 %. Glass and clear plastics among the materials. Videos of a motion show it too.

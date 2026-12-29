@@ -644,7 +644,8 @@ public:
         }
         JointView front{"front", false, {}};
         JointModel out = modelOf(FIELD("Pneumatic cylinder"), std::move(made), {front, JointView{"top"}, JointView{"right"}});
-        out.notes = {FIELD("a slider mate between rod and body with limits of the stroke makes it move in Motion")};
+        out.slides = {{0, 1, FIELD("Piston rod"), {0, 0, 0}, {1, 0, 0}, s, std::max(0.05, time)}};
+        out.notes = {FIELD("the rod slides in the body by a joint: play its motion on the Motion tab")};
         return out;
     }
 };
