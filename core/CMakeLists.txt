@@ -72,6 +72,7 @@ add_library(ctrl3d_core STATIC
   src/MotionStudy.cpp
   src/GCode.cpp
   src/Gear.cpp
+  src/ChainDrive.cpp
   src/GCodeJob.cpp
   src/Robot.cpp
   src/RobotProgram.cpp

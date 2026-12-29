@@ -195,6 +195,115 @@ void driveJoint(std::vector<Joint>& joints, JointId id, double value) {
     resolveDrivenJoints(joints);
 }
 
+namespace {
+
+constexpr double kTurn = 2.0 * 3.14159265358979323846;
+
+// How much of the path's length an arc on a wheel takes per radian: a chain's links are chords.
+double perRadian(double radius, double pitch) {
+    if (pitch <= 0.0 || radius <= pitch / 2.0) return radius;
+    return pitch / (2.0 * std::asin(pitch / (2.0 * radius)));
+}
+
+// The path of a runner worked out once for all it carries.
+class RunnerPath {
+public:
+    RunnerPath(const Runner& runner, double value) : m_runner(runner), m_travel(value * runner.scale) {
+        if (runner.kind == Runner::Kind::Loop) {
+            m_pieces = runnerPieces(runner);
+            for (const RunnerPiece& piece : m_pieces) m_length += piece.length + piece.arc;
+        }
+    }
+    RunnerPoint point(double at) const { return m_runner.kind == Runner::Kind::Loop ? onLoop(at + m_travel) : onCarrier(at); }
+    Transform place(double at) const {
+        const RunnerPoint a = point(at);
+        double angle = a.angle;
+        if (m_runner.pitch > 0.0) {
+            const RunnerPoint b = point(at + m_runner.pitch);
+            if (std::hypot(b.x - a.x, b.y - a.y) > 1e-9) angle = std::atan2(b.y - a.y, b.x - a.x);
+        }
+        return Transform::translation(a.x, a.y, 0.0) * Transform::rotation(0.0, 0.0, 1.0, angle);
+    }
+
+private:
+    RunnerPoint onLoop(double at) const {
+        RunnerPoint out;
+        if (m_pieces.empty() || m_length <= 0.0) return out;
+        at = std::fmod(at, m_length);
+        if (at < 0.0) at += m_length;
+        for (const RunnerPiece& piece : m_pieces) {
+            if (at <= piece.length) {
+                const double part = piece.length > 0.0 ? at / piece.length : 0.0;
+                return {piece.x0 + (piece.x1 - piece.x0) * part, piece.y0 + (piece.y1 - piece.y0) * part, std::atan2(piece.y1 - piece.y0, piece.x1 - piece.x0)};
+            }
+            at -= piece.length;
+            if (at <= piece.arc || &piece == &m_pieces.back()) {
+                const Runner::Wheel& w = m_runner.wheels[piece.wheel];
+                const double side = w.outside ? -1.0 : 1.0, angle = piece.from + side * piece.turn * (piece.arc > 0.0 ? std::min(1.0, at / piece.arc) : 0.0);
+                return {w.x + w.radius * std::cos(angle), w.y + w.radius * std::sin(angle), angle + side * kTurn / 4.0};
+            }
+            at -= piece.arc;
+        }
+        return out;
+    }
+    RunnerPoint onCarrier(double at) const {
+        const double r = m_runner.radius, side = m_runner.under ? -1.0 : 1.0, bend = perRadian(r, m_runner.pitch) * kTurn / 2.0;
+        const double end = m_runner.reach + m_travel, over = (m_runner.length - bend + end) / 2.0;
+        if (at <= over) return {at, 0.0, 0.0};
+        if (at < over + bend) {
+            const double turn = (at - over) / bend * kTurn / 2.0;
+            return {over + r * std::sin(turn), side * r * (1.0 - std::cos(turn)), side * turn};
+        }
+        return {over - (at - over - bend), side * 2.0 * r, side * kTurn / 2.0};
+    }
+
+    const Runner& m_runner;
+    double m_travel = 0.0, m_length = 0.0;
+    std::vector<RunnerPiece> m_pieces;
+};
+
+}  // namespace
+
+std::vector<RunnerPiece> runnerPieces(const Runner& runner) {
+    const std::vector<Runner::Wheel>& wheels = runner.wheels;
+    const std::size_t count = wheels.size();
+    if (count < 2) return {};
+    // The direction of each straight piece, from the wheel before to the wheel.
+    std::vector<double> directions(count);
+    std::vector<RunnerPiece> out(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const Runner::Wheel &a = wheels[(i + count - 1) % count], &b = wheels[i];
+        const double sa = a.outside ? -1.0 : 1.0, sb = b.outside ? -1.0 : 1.0, dx = b.x - a.x, dy = b.y - a.y, far = std::hypot(dx, dy);
+        const double across = sa * a.radius - sb * b.radius;
+        if (far <= std::abs(across) + 1e-9) return {};  // no line touches both
+        const double angle = std::atan2(dy, dx) + std::asin(across / far), c = std::cos(angle), s = std::sin(angle);
+        directions[i] = angle;
+        out[i].wheel = i;
+        out[i].x0 = a.x + sa * a.radius * s, out[i].y0 = a.y - sa * a.radius * c;
+        out[i].x1 = b.x + sb * b.radius * s, out[i].y1 = b.y - sb * b.radius * c;
+        out[i].length = std::hypot(out[i].x1 - out[i].x0, out[i].y1 - out[i].y0);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        const double side = wheels[i].outside ? -1.0 : 1.0;
+        double turn = std::fmod(side * (directions[(i + 1) % count] - directions[i]), kTurn);
+        if (turn < -1e-9) turn += kTurn;
+        out[i].turn = std::max(0.0, turn);
+        out[i].from = directions[i] - side * kTurn / 4.0;
+        out[i].arc = out[i].turn * perRadian(wheels[i].radius, runner.pitch);
+    }
+    return out;
+}
+
+double runnerLength(const Runner& runner) {
+    if (runner.kind == Runner::Kind::Carrier) return runner.length;
+    double out = 0.0;
+    for (const RunnerPiece& piece : runnerPieces(runner)) out += piece.length + piece.arc;
+    return out;
+}
+
+RunnerPoint runnerPoint(const Runner& runner, double at, double value) { return RunnerPath(runner, value).point(at); }
+Transform runnerPlace(const Runner& runner, double at, double value) { return RunnerPath(runner, value).place(at); }
+
 void applyJoints(std::vector<Component>& components, const std::vector<Joint>& given) {
     std::vector<Joint> joints = given;
     resolveDrivenJoints(joints);
@@ -247,6 +356,48 @@ void applyJoints(std::vector<Component>& components, const std::vector<Joint>& g
             break;  // what is left turns in a circle
         }
     }
+    for (const Joint& joint : joints) {
+        if (joint.runners.empty()) continue;
+        const Component* base = find(joint.base);
+        if (base == nullptr) continue;
+        const Transform stand = base->placement;
+        for (const Runner& runner : joint.runners) {
+            const RunnerPath path(runner, joint.value);
+            for (const Runner::Mark& mark : runner.marks) {
+                if (Component* carried = find(mark.component)) carried->placement = stand * runner.frame * path.place(mark.at);
+            }
+        }
+    }
+}
+
+std::vector<ComponentId> movedBy(const std::vector<Joint>& joints) {
+    std::vector<ComponentId> out;
+    for (const Joint& joint : joints) {
+        out.push_back(joint.moving);
+        for (const Runner& runner : joint.runners)
+            for (const Runner::Mark& mark : runner.marks) out.push_back(mark.component);
+    }
+    return out;
+}
+
+bool fittedByJoints(const std::vector<Joint>& joints, ComponentId a, ComponentId b) {
+    const auto carries = [](const Joint& joint, ComponentId id) {
+        return std::any_of(joint.runners.begin(), joint.runners.end(), [&](const Runner& r) {
+            return std::any_of(r.marks.begin(), r.marks.end(), [&](const Runner::Mark& m) { return m.component == id; });
+        });
+    };
+    for (const Joint& joint : joints) {
+        if ((joint.base == a && joint.moving == b) || (joint.base == b && joint.moving == a)) return true;
+        for (const Joint& driver : joints)
+            if (joint.driver != 0 && driver.id == joint.driver && ((driver.moving == a && joint.moving == b) || (driver.moving == b && joint.moving == a))) return true;
+        if (joint.runners.empty()) continue;
+        const auto with = [&](ComponentId id) {
+            return id == joint.base || id == joint.moving || std::any_of(joints.begin(), joints.end(), [&](const Joint& each) { return each.driver == joint.id && each.moving == id; });
+        };
+        const bool ca = carries(joint, a), cb = carries(joint, b);
+        if ((ca && cb) || (ca && with(b)) || (cb && with(a))) return true;
+    }
+    return false;
 }
 
 namespace {

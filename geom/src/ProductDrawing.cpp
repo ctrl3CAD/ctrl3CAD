@@ -659,4 +659,127 @@ core::Document robotDrawing(DrawingBuilder& builder, const std::string& file, co
     return out;
 }
 
+core::Document wheelDrawing(DrawingBuilder& builder, const std::string& file, const std::map<std::string, double>& params, const core::Sheet& fresh) {
+    (void)builder;
+    const core::chain::WheelForm form = core::chain::wheelForm(params);
+    const core::chain::BodySizes& body = form.body;
+    const auto properties = core::chain::wheelProperties(params);
+    core::Drawing drawing;
+    core::Sheet& sheet = drawing.sheets[0];
+    sheet = fresh;
+    sheet.views.clear(), sheet.annotations.clear(), sheet.tables.clear();
+    sheet.format = core::SheetFormat::A3, sheet.landscape = true;
+    const auto paper = sheet.size();
+    const double margin = core::styleOf(sheet.standard).margin;
+    double radius = 0.0, low = 0.0, high = form.width;  // the largest, and from where to where it is
+    for (const core::Loop& each : form.turned)
+        for (const core::Point2& p : each.points) low = std::min(low, p.y), high = std::max(high, p.y), radius = form.teeth > 0 && &each == &form.turned.front() ? radius : std::max(radius, p.x);
+    for (const core::Point2& p : form.slice.points) radius = std::max(radius, std::hypot(p.x, p.y));
+    const double back = std::max(body.hubDiameter > 0.0 ? body.back : 0.0, -low), front = std::max(form.width + body.front, high), deep = back + front;
+    // Beside the table; the views stand on the left of it.
+    const double tableWide = 94.0, wide = paper[0] - 2.0 * margin - tableWide - 118.0, tall = paper[1] - 2.0 * margin - 60.0;
+    const auto scale = core::fittingScale(2.0 * radius + deep, 2.0 * radius, wide, tall);
+    sheet.scaleNumerator = scale[0], sheet.scaleDenominator = scale[1];
+    const double k = sheet.scale(), mm = 1.0 / k;
+    const bool third = sheet.projection == core::Projection::ThirdAngle;
+    core::DrawingView face = seenFrom(drawing, file, "front");
+    core::DrawingView cut = face;
+    cut.id = drawing.nextViewId++;
+    cut.kind = core::ViewKind::Section, cut.parent = face.id, cut.letter = "A", cut.name = "Section A-A";
+    cut.cut = {core::Point2{0.0, radius + 4.0 * mm}, core::Point2{0.0, -radius - 4.0 * mm}};
+    const double gap = 46.0, used = (2.0 * radius + deep) * k + gap, left = margin + 20.0 + std::max(0.0, (paper[0] - 2.0 * margin - tableWide - 40.0 - used) / 2.0), middle = paper[1] / 2.0 + 14.0;
+    (void)third;
+    face.position = {left + radius * k, middle};
+    cut.position = {left + 2.0 * radius * k + gap + deep * k / 2.0, middle};
+    cut.offset = cut.position.x - face.position.x;
+    face.tangentLines = cut.tangentLines = false;
+    sheet.views = {face, cut};
+    std::vector<core::Annotation> all;
+    const auto ring = [&](double r) {
+        core::Annotation out;
+        out.view = face.id, out.kind = K::Sketch, out.shape = core::SketchShape::Polyline, out.line = core::PaperLine::Centre, out.closed = true;
+        for (int i = 0; i < 120; ++i) out.points.push_back({r * std::cos(i * kTurn / 120.0), r * std::sin(i * kTurn / 120.0)});
+        all.push_back(std::move(out));
+    };
+    const auto round = [&](double r, core::Point2 centre, core::Point2 place, const std::string& prefix = {}, const std::string& fit = {}) {
+        core::Annotation out;
+        out.view = face.id, out.kind = K::Diameter, out.centre = centre, out.radius = r, out.place = place, out.prefix = prefix;
+        if (!fit.empty()) out.tolerance = core::ToleranceKind::Fit, out.fit = fit;
+        all.push_back(std::move(out));
+    };
+    core::Annotation axis;
+    axis.view = face.id, axis.kind = K::CentreLine;
+    axis.points = {{-radius - 3.0 * mm, 0.0}, {radius + 3.0 * mm, 0.0}};
+    all.push_back(axis);
+    axis.points = {{0.0, -radius - 3.0 * mm}, {0.0, radius + 3.0 * mm}};
+    all.push_back(axis);
+    axis.view = cut.id, axis.points = {{-back - 3.0 * mm, 0.0}, {front + 3.0 * mm, 0.0}};
+    all.push_back(std::move(axis));
+    // From the front: the tips, the pitch circle, the bore with its keyway, the holes.
+    const double slant = std::sqrt(0.5);
+    {
+        core::Annotation tips;
+        tips.view = face.id, tips.kind = K::Note, tips.text = kRound + number(2.0 * radius, sheet), tips.place = {-radius * slant - 14.0 * mm, radius * slant + 14.0 * mm};
+        // At the tooth nearest to where its leader comes from.
+        const double at = form.teeth > 0 ? (std::round(kTurn * 0.375 / (kTurn / form.teeth) - 0.5) + 0.5) * kTurn / form.teeth : kTurn * 0.375;
+        tips.points = {{radius * std::cos(at), radius * std::sin(at)}};
+        all.push_back(std::move(tips));
+    }
+    if (const auto pitch = params.find("pitch"); form.teeth > 0 && pitch != params.end() && pitch->second > 0.0) ring(core::chain::pitchDiameter(params) / 2.0);
+    if (body.holes > 0.0) {
+        ring(body.holeCircle / 2.0);
+        const double a = kTurn / 4.0 + kTurn * (form.holes - 1 + 0.5) / form.holes, r = body.holeCircle / 2.0;
+        round(body.holes / 2.0, {r * std::cos(a), r * std::sin(a)}, {radius * slant + 10.0 * mm, radius * slant + 16.0 * mm}, std::to_string(form.holes) + "\xC3\x97 ");
+        core::Annotation circle;
+        circle.view = face.id, circle.kind = K::Note, circle.points = {{-r * slant, -r * slant}};
+        circle.text = kRound + number(body.holeCircle, sheet), circle.place = {-radius * slant - 14.0 * mm, -radius * slant - 14.0 * mm};
+        all.push_back(std::move(circle));
+    }
+    double bore = 0.0, top = 0.0;
+    std::string keyed;
+    if (form.hole.isCircle) bore = top = form.hole.radius;
+    for (const core::Point2& p : form.hole.points) top = std::max(top, p.y);
+    const auto kind = params.find("shaft");
+    const int shaft = kind == params.end() ? 0 : static_cast<int>(std::lround(kind->second));
+    if (!form.hole.isCircle && !form.hole.points.empty() && (shaft == 1 || shaft == 2)) {
+        bore = params.at("bore") / 2.0;
+        if (const auto key = core::gear::keywayFor(2.0 * bore)) {
+            keyed = "DIN 6885 \xE2\x80\x93 " + number(key->width, sheet) + " JS9";
+            if (shaft == 1) all.push_back(measured(cut.id, K::Vertical, {-back, -bore}, {-back, top}, {-back - 9.0 * mm, 0.0}));
+        }
+    }
+    if (bore > 0.0) round(bore, {0.0, 0.0}, {radius * slant + 14.0 * mm, -radius * slant - 14.0 * mm}, {}, "H7");
+    // Cut: how wide, how long, the hub.
+    const double under = -radius - 9.0 * mm, r0 = form.teeth > 0 ? form.turned.front().points[1].x : radius, hub = body.hubDiameter / 2.0;
+    const auto along = [&](double from, double to, double y0, double y1, double y) {
+        const double length = to - from;
+        all.push_back(measured(cut.id, K::Horizontal, {from, y0}, {to, y1}, {length * k < 9.0 ? to + 8.0 * mm : (from + to) / 2.0, y}));
+    };
+    if (low < -0.01 || high > form.width + 0.01) along(low, high, -radius, -radius, under);
+    else along(0.0, form.width, -std::min(r0, radius), -std::min(r0, radius), under);
+    if (hub > 0.0) {
+        along(-back, front, body.back > 0.0 ? -hub : -std::min(r0, radius), body.front > 0.0 ? -hub : -std::min(r0, radius), under - 9.0 * mm);
+        const double x = body.front > 0.0 ? front : -back;
+        all.push_back(measured(cut.id, K::Vertical, {x, -hub}, {x, hub}, {front + 10.0 * mm, 0.0}, kRound));
+    }
+    std::string words;
+    const auto say = [&](const std::string& line) { words += (words.empty() ? "" : "\n") + line; };
+    if (const auto it = properties.find("Bore"); it != properties.end() && bore <= 0.0) say(it->second);
+    if (!keyed.empty()) say(keyed);
+    if (body.tap > 0.0) say("M" + number(params.at("setScrew"), sheet) + " \xC3\x97 " + number(hub > 0.0 ? hub - bore : radius - bore, sheet));
+    if (!words.empty()) {
+        core::Annotation note;
+        note.view = 0, note.kind = K::Note, note.text = words, note.place = {margin + 18.0, margin + 16.0};
+        all.push_back(std::move(note));
+    }
+    put(drawing, std::move(all));
+    if (auto table = core::gear::tableOf(properties, paper[0], paper[1])) {
+        table->id = 1;
+        sheet.tables = {*table};
+    }
+    core::Document out(core::DocumentType::Drawing, "Product");
+    out.setDrawing(std::move(drawing));
+    return out;
+}
+
 }  // namespace ctrl3d::geom

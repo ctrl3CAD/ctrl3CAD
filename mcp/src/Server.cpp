@@ -28,6 +28,7 @@
 #include "ctrl3d/core/MotionStudy.h"
 #include "ctrl3d/core/GCodeJob.h"
 #include "ctrl3d/core/Gear.h"
+#include "ctrl3d/io/ChainFiles.h"
 #include "ctrl3d/io/GearFiles.h"
 #include "ctrl3d/io/JointFiles.h"
 #include "ctrl3d/core/Robot.h"
@@ -714,7 +715,7 @@ struct Server::Impl {
                     const auto key = std::minmax(p.a, p.b);
                 // Two links joined by a joint turn into each other at the joint as they are modelled: not a collision.
                 bool joined = false;
-                for (const auto& j : document.joints()) joined = joined || std::minmax(j.base, j.moving) == key;
+                joined = core::fittedByJoints(document.joints(), key.first, key.second);
                 if (joined) continue;
                     auto found = when.find(key);
                     if (found == when.end()) when[key] = {line.frames[k].t, line.frames[k].t};
@@ -3212,11 +3213,7 @@ struct Server::Impl {
                      checker.check(built.mesh, built.parts, document.components(), document.components(), {}, {})) {
                     const core::Component* a = document.findComponent(pair.a);
                     const core::Component* b = document.findComponent(pair.b);
-                    bool fitted = false;
-                    for (const core::Joint& joint : document.joints()) {
-                        fitted = fitted || (joint.base == pair.a && joint.moving == pair.b) ||
-                                 (joint.base == pair.b && joint.moving == pair.a);
-                    }
+                    const bool fitted = core::fittedByJoints(document.joints(), pair.a, pair.b);
                     pairs.push_back({{"a", pair.a},
                                      {"b", pair.b},
                                      {"aName", a != nullptr ? a->name : std::string()},
@@ -3478,9 +3475,7 @@ struct Server::Impl {
                         std::vector<core::Component> now = document.components();
                         core::applyJoints(now, core::jointsAt(document.joints(), document.poses(), time, &document.components()));
                         for (const auto& pair : checker.check(built.mesh, built.parts, document.components(), now, moving, {})) {
-                            const bool fitted = std::any_of(document.joints().begin(), document.joints().end(), [&](const core::Joint& j) {
-                                return (j.base == pair.a && j.moving == pair.b) || (j.base == pair.b && j.moving == pair.a);
-                            });
+                            const bool fitted = core::fittedByJoints(document.joints(), pair.a, pair.b);
                             const bool known = std::any_of(hits.begin(), hits.end(), [&](const json& h) { return h["a"] == pair.a && h["b"] == pair.b; });
                             if (!fitted && !known) hits.push_back({{"a", pair.a}, {"b", pair.b}, {"time", time}});
                         }
@@ -7304,6 +7299,213 @@ struct Server::Impl {
                 }
                 return out;
             });
+        add("chain",
+            "Roller chain drives of ISO 606 (05B to 72B, 04C to 48A, one to three strands). 'list' true: the chains with their "
+            "dimensions, breaking forces and masses, and the taper bushes. 'sprocket' {chain 08B, strands 1, teeth 19, bore, shaft "
+            "bore|keyway|two-keyways|d-flat|double-d|square|hexagon|spline-iso14|spline-din5480, hub none|front|back|both, hub_diameter, "
+            "hub_length (0: the usual), bush (a taper bush instead of the bore: 1210 ...), set_screw (M), holes, hole_diameter}: "
+            "its tooth form and drawing table, its 'part' (.ctrl3d), 'drawing' (its dimensioned sheet: .ctrl3ddrw, .pdf, .svg, .dxf) and 'dxf' (the outline). 'drive' {power (kW), speed (rpm of the "
+            "driving sprocket), ratio, teeth, driven, chain, strands, american (series A), centre (wished, 0: 40 pitches), links, "
+            "application (1 smooth to 2.1 heavy shocks), hours}: what is not given is chosen; the rating with link plate and roller "
+            "power, safety, joint pressure, life, wrap, lubrication, exact centre distance and all the chains that would do. "
+            "'layout' {chain, strands, links (0: nearest even), adjust (the wheel moved until the chain closes, -1 the last), along "
+            "[x, y], wheels [{teeth or diameter (a plain idler), x, y, outside (on the chain's back), and the body's keys as a "
+            "sprocket}] counter-clockwise, the first one drives}: any number of wheels; without it the drive's own two, with the "
+            "bodies 'small' and 'large'. 'components' [ids or names of sprockets and idlers standing in the open assembly, the driving "
+            "one first] leads the chain round those instead (undoable), 'base' the component they turn on. Written as 'assembly' + "
+            "'folder' (parts, a frame, joints that turn every wheel with the first and carry the links, poses to play), or 'insert' "
+            "true into the open assembly at 'at' [x, y, z] ('folder' for the parts, needed). 'detail' links (every link moves) or band (one "
+            "light body).",
+            objectSchema({{"list", {{"type", "boolean"}}}, {"sprocket", {{"type", "object"}}}, {"drive", {{"type", "object"}}},
+                          {"layout", {{"type", "object"}}}, {"small", {{"type", "object"}}}, {"large", {{"type", "object"}}},
+                          {"components", {{"type", "array"}}}, {"base", json::object()}, {"adjust", {{"type", "integer"}}}, {"links", {{"type", "integer"}}},
+                          {"detail", {{"type", "string"}}}, {"part", {{"type", "string"}}}, {"dxf", {{"type", "string"}}}, {"drawing", {{"type", "string"}}},
+                          {"assembly", {{"type", "string"}}}, {"folder", {{"type", "string"}}}, {"insert", {{"type", "boolean"}}},
+                          {"at", {{"type", "array"}}}}),
+            [this](const json& args) {
+                namespace ch = core::chain;
+                const auto bodyFrom = [](const json& j) {
+                    ch::WheelBody b;
+                    b.bore = j.value("bore", b.bore);
+                    if (j.contains("shaft")) {
+                        const auto shaft = core::gear::shaftFrom(j["shaft"].get<std::string>());
+                        if (!shaft) throw ToolError("No shaft " + j["shaft"].get<std::string>());
+                        b.shaft = *shaft;
+                    }
+                    if (j.contains("hub")) {
+                        const auto hub = core::gear::hubFrom(j["hub"].get<std::string>());
+                        if (!hub) throw ToolError("No hub " + j["hub"].get<std::string>() + " (none, front, back, both)");
+                        b.hub = *hub;
+                    }
+                    b.hubDiameter = j.value("hub_diameter", b.hubDiameter);
+                    b.hubLength = j.value("hub_length", b.hubLength);
+                    b.bush = j.value("bush", b.bush);
+                    b.setScrew = j.value("set_screw", b.setScrew);
+                    b.holes = j.value("holes", b.holes);
+                    b.holeDiameter = j.value("hole_diameter", b.holeDiameter);
+                    return b;
+                };
+                json out = json::object();
+                if (args.value("list", false)) {
+                    json all = json::array();
+                    for (const ch::Size& c : ch::sizes()) {
+                        all.push_back({{"chain", c.name}, {"pitch", c.pitch}, {"inner_width", c.inner}, {"roller", c.roller}, {"pin", c.pin},
+                                       {"plate_height", c.plate}, {"transverse_pitch", c.transverse}, {"width", c.width}, {"breaking_force", c.strength}, {"mass", c.mass}});
+                    }
+                    out["chains"] = all;
+                    json bushes = json::array();
+                    for (const ch::TaperBush& b : ch::taperBushes()) bushes.push_back({{"bush", b.name}, {"bore", b.bore}, {"diameter", b.diameter}, {"length", b.length}});
+                    out["bushes"] = bushes;
+                }
+                if (args.contains("sprocket")) {
+                    const json& j = args["sprocket"];
+                    ch::Sprocket s;
+                    s.chain = j.value("chain", s.chain), s.strands = j.value("strands", s.strands), s.teeth = j.value("teeth", s.teeth), s.body = bodyFrom(j);
+                    const ch::SprocketGeometry g = ch::geometry(s);
+                    json rows = json::array();
+                    for (const auto& [label, value] : ch::dataRows(s)) rows.push_back({label, value});
+                    out["sprocket"] = {{"name", ch::designation(s)}, {"d", g.pitchDiameter}, {"da", g.tip}, {"df", g.root}, {"bf1", g.tooth}, {"width", g.all},
+                                       {"seat", {g.seatLow, g.seatHigh}}, {"flank", {g.flankLow, g.flankHigh}}, {"angle", {g.angleLow, g.angleHigh}},
+                                       {"largest_hub", g.shroud}, {"hub_diameter", g.hubDiameter}, {"front_hub", g.frontHub}, {"back_hub", g.backHub},
+                                       {"over_pins", g.overPins}, {"shaft", g.shaft}, {"table", rows}, {"problems", g.problems}};
+                    std::string error;
+                    if ((args.contains("part") || args.contains("dxf")) && !g.problems.empty()) throw ToolError(g.problems.front());
+                    if (args.contains("part") && !io::save(ch::sprocketPart(s), args["part"].get<std::string>(), error)) throw ToolError(error);
+                    if (args.contains("drawing")) {
+                        if (!args.contains("part")) throw ToolError("A drawing needs 'part', the file it shows");
+                        core::Sheet fresh;
+                        fresh.titleBlock.fields["title"] = ch::designation(s);
+                        writeProductSheet(geom::wheelDrawing(drawingBuilder, args["part"].get<std::string>(), ch::paramsOf(s), fresh), args["drawing"].get<std::string>());
+                        out["drawing"] = args["drawing"];
+                    }
+                    if (args.contains("dxf") && !io::writeSprocketDxf(s, args["dxf"].get<std::string>(), error)) throw ToolError(error);
+                }
+                const auto ratingJson = [](const ch::Rating& r) {
+                    return json{{"chain", ch::findSize(r.chain) ? ch::designation(*ch::findSize(r.chain), r.strands) : r.chain}, {"teeth", {r.teeth, r.driven}},
+                                {"ratio", r.ratio}, {"links", r.links}, {"centre", r.centre}, {"slack", r.slack}, {"wrap", r.wrap}, {"velocity", r.velocity},
+                                {"ripple", r.ripple}, {"pull", r.pull}, {"centrifugal", r.centrifugal}, {"total", r.total}, {"tooth_factor", r.toothFactor},
+                                {"length_factor", r.lengthFactor}, {"strand_factor", r.strandFactor}, {"corrected_power", r.corrected}, {"plate_power", r.plates},
+                                {"roller_power", r.rollers}, {"power", r.power}, {"use", r.use}, {"static_safety", r.staticSafety}, {"dynamic_safety", r.dynamicSafety},
+                                {"joint_pressure", r.pressure}, {"life", r.life}, {"lubrication", ch::lubricationName(r.lubrication)}, {"mass", r.mass},
+                                {"problems", r.problems}, {"warnings", r.warnings}};
+                };
+                std::optional<ch::Layout> layout;
+                if (args.contains("drive")) {
+                    const json& j = args["drive"];
+                    ch::Drive d;
+                    d.power = j.value("power", d.power), d.speed = j.value("speed", d.speed), d.ratio = j.value("ratio", d.ratio);
+                    d.teeth = j.value("teeth", d.teeth), d.driven = j.value("driven", d.driven), d.chain = j.value("chain", d.chain), d.strands = j.value("strands", d.strands);
+                    d.american = j.value("american", d.american), d.centre = j.value("centre", d.centre), d.links = j.value("links", d.links);
+                    d.application = j.value("application", d.application), d.hours = j.value("hours", d.hours);
+                    const ch::Rating r = ch::rate(d);
+                    out["rating"] = ratingJson(r);
+                    json all = json::array();
+                    for (const ch::Rating& each : ch::choices(d)) all.push_back(ratingJson(each));
+                    out["choices"] = all;
+                    if (r.links > 0) layout = ch::layoutOf(r, args.contains("small") ? bodyFrom(args["small"]) : ch::WheelBody{}, args.contains("large") ? bodyFrom(args["large"]) : ch::WheelBody{});
+                }
+                if (args.contains("layout")) {
+                    const json& j = args["layout"];
+                    ch::Layout l;
+                    l.chain = j.value("chain", layout ? layout->chain : l.chain), l.strands = j.value("strands", layout ? layout->strands : l.strands);
+                    l.links = j.value("links", 0), l.adjust = j.value("adjust", -1);
+                    if (j.contains("along")) l.alongX = j["along"].at(0).get<double>(), l.alongY = j["along"].at(1).get<double>();
+                    else l.alongX = l.alongY = 0.0;
+                    for (const json& w : j.at("wheels")) {
+                        ch::Wheel wheel;
+                        wheel.teeth = w.value("teeth", 0), wheel.diameter = w.value("diameter", 0.0), wheel.x = w.value("x", 0.0), wheel.y = w.value("y", 0.0);
+                        wheel.outside = w.value("outside", false), wheel.body = bodyFrom(w);
+                        l.wheels.push_back(wheel);
+                    }
+                    layout = l;
+                }
+                ch::BuildOptions options;
+                const std::string detail = args.value("detail", std::string("links"));
+                if (detail != "links" && detail != "band") throw ToolError("No detail " + detail + " (links, band)");
+                options.links = detail == "links";
+                const bool standing = args.contains("components"), insert = standing || args.value("insert", false);
+                if (insert && document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                const auto componentOf = [&](const json& c) -> const core::Component& {
+                    for (const auto& each : document.components())
+                        if ((c.is_number_integer() && each.id == c.get<core::ComponentId>()) || (c.is_string() && each.name == c.get<std::string>())) return each;
+                    throw ToolError("No component " + c.dump() + " in the assembly");
+                };
+                ch::Found found;
+                if (standing) {
+                    std::vector<ch::Standing> wheels;
+                    for (const json& c : args["components"]) {
+                        ch::Standing s;
+                        s.component = componentOf(c);
+                        std::string error;
+                        core::Document part;
+                        if (!io::load(s.component.path, part, error)) throw ToolError(error);
+                        s.properties = part.properties();
+                        wheels.push_back(std::move(s));
+                    }
+                    found = ch::layoutOf(wheels);
+                    if (!found.error.empty()) throw ToolError(found.error);
+                    // The wheel to move is named by its place in 'components'.
+                    const int moved = args.value("adjust", static_cast<int>(wheels.size()) - 1);
+                    for (std::size_t i = 0; i < found.order.size(); ++i)
+                        if (static_cast<int>(found.order[i]) == moved) found.layout.adjust = static_cast<int>(i);
+                    found.layout.alongX = found.layout.alongY = 0.0;
+                    found.layout.links = args.value("links", 0);
+                    layout = found.layout;
+                    options.at = found.frame, options.frame = false;
+                    for (const std::size_t i : found.order) options.standing.push_back(wheels[i].component);
+                    options.existing = document.joints();
+                } else if (args.contains("at")) {
+                    options.at = core::Transform::translation(args["at"].at(0).get<double>(), args["at"].at(1).get<double>(), args["at"].at(2).get<double>());
+                }
+                if (!layout) return out;
+                const ch::Fitted fitted = ch::fit(*layout);
+                json wheels = json::array();
+                for (std::size_t i = 0; i < fitted.layout.wheels.size(); ++i) {
+                    const ch::Wheel& w = fitted.layout.wheels[i];
+                    json one{{"name", ch::wheelName(fitted.layout, i)}, {"x", w.x}, {"y", w.y}, {"outside", w.outside}};
+                    if (w.teeth > 0) one["teeth"] = w.teeth;
+                    else one["diameter"] = w.diameter;
+                    if (i < fitted.wraps.size()) one["wrap"] = fitted.wraps[i], one["teeth_in_chain"] = fitted.engaged[i], one["ratio"] = fitted.ratios[i];
+                    wheels.push_back(one);
+                }
+                out["layout"] = {{"chain", fitted.layout.chain}, {"strands", fitted.layout.strands}, {"links", fitted.layout.links}, {"length", fitted.length},
+                                 {"wheels", wheels}, {"problems", fitted.problems}, {"warnings", fitted.warnings}};
+                if (!insert && !args.contains("assembly")) return out;
+                if (fitted.runner.wheels.empty()) throw ToolError(fitted.problems.front());
+                std::string folder = args.value("folder", std::string()), error;
+                const std::string beside = args.contains("assembly") ? args["assembly"].get<std::string>() : std::string();
+                if (folder.empty()) {
+                    const std::u8string parent = std::filesystem::path(std::u8string(beside.begin(), beside.end())).parent_path().u8string();
+                    folder.assign(parent.begin(), parent.end());
+                }
+                if (insert) {
+                    if (folder.empty()) throw ToolError("Say the 'folder' for the parts");
+                    for (const core::Component& c : document.components()) {
+                        options.components = std::max(options.components, c.id);
+                        if (c.fixed && !options.base && std::none_of(options.standing.begin(), options.standing.end(), [&](const auto& s) { return s.id == c.id; })) options.base = c;
+                    }
+                    if (args.contains("base")) options.base = componentOf(args["base"]);
+                    options.others = document.components();
+                    for (const core::Joint& each : document.joints()) options.joints = std::max(options.joints, each.id);
+                    ch::Built built = ch::build(fitted, options);
+                    if (!built.error.empty()) throw ToolError(built.error);
+                    const auto files = io::saveChainParts(built, folder, error);
+                    if (files.empty()) throw ToolError(error);
+                    auto components = document.components();
+                    auto joints = document.joints();
+                    ch::merge(built, components, joints);
+                    if (!history.execute(document, std::make_unique<core::SetMechanismCommand>(components, joints, "Add chain"))) throw ToolError("The chain could not be added");
+                    out["files"] = files;
+                    out["components"] = document.components().size();
+                } else {
+                    ch::Built built = ch::build(fitted, options);
+                    if (!built.error.empty()) throw ToolError(built.error);
+                    const auto files = io::saveChainDrive(std::move(built), folder, beside, error);
+                    if (files.empty()) throw ToolError(error);
+                    out["files"] = files;
+                }
+                return out;
+            });
         add("gcode",
             "Runs a G-code program on the open assembly's machine: its axes (X Y Z A B C, a printer's E) each moving a joint. "
             "'text' or 'path' the program, 'dialect' linuxcnc (ISO / RS-274, default), fanuc or marlin; 'axes' [{axis, joint (id "
@@ -7908,20 +8110,8 @@ struct Server::Impl {
                     fresh.titleBlock.fields["title"] = robot ? robot->name : name, fresh.titleBlock.fields["company"] = robot ? robot->maker : maker;
                     if (mass > 0.0) fresh.titleBlock.fields["mass"] = core::formatValue(mass, -1, core::DrawingStandard::ISO) + " kg";
                     core::Document sheet = robot ? geom::robotDrawing(drawingBuilder, file, *robot, fresh) : slotted ? geom::slottedDrawing(drawingBuilder, file, *slotted, length, fresh) : geom::driveDrawing(drawingBuilder, file, *shape, fresh);
-                    const std::string kind = std::filesystem::path(target).extension().string();
-                    if (kind == ".ctrl3ddrw") {
-                        if (!keep) throw ParamError("a *.ctrl3ddrw needs 'model', the file it shows");
-                        if (!io::save(sheet, target, error)) throw ToolError("The drawing could not be saved: " + error);
-                    } else {
-                        const geom::SheetPicture picture = drawingBuilder.draw(sheet.drawing(), 0);
-                        std::string bytes;
-                        if (kind == ".pdf") bytes = geom::drawingPdf({picture});
-                        else if (kind == ".svg") bytes = geom::drawingSvg(picture);
-                        else if (kind == ".dxf") bytes = geom::drawingDxf(picture);
-                        else throw ParamError("'drawing' is a *.ctrl3ddrw, *.pdf, *.svg or *.dxf file");
-                        std::ofstream to(target, std::ios::binary);
-                        if (!to.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) throw ToolError("The drawing could not be written to " + target);
-                    }
+                    if (!keep && std::filesystem::path(target).extension().string() == ".ctrl3ddrw") throw ParamError("a *.ctrl3ddrw needs 'model', the file it shows");
+                    writeProductSheet(sheet, target);
                     out["drawing"] = target;
                 }
                 return out;
@@ -10275,6 +10465,24 @@ struct Server::Impl {
     }
 
     // Applies a changed drawing as one undoable step and answers with the drawing.
+    // A sheet made for a part, written as a drawing of its own or as a picture of it.
+    void writeProductSheet(const core::Document& sheet, const std::string& target) {
+        std::string error;
+        const std::string kind = std::filesystem::path(target).extension().string();
+        if (kind == ".ctrl3ddrw") {
+            if (!io::save(sheet, target, error)) throw ToolError("The drawing could not be saved: " + error);
+            return;
+        }
+        const geom::SheetPicture picture = drawingBuilder.draw(sheet.drawing(), 0);
+        std::string bytes;
+        if (kind == ".pdf") bytes = geom::drawingPdf({picture});
+        else if (kind == ".svg") bytes = geom::drawingSvg(picture);
+        else if (kind == ".dxf") bytes = geom::drawingDxf(picture);
+        else throw ParamError("'drawing' is a *.ctrl3ddrw, *.pdf, *.svg or *.dxf file");
+        std::ofstream to(target, std::ios::binary);
+        if (!to.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) throw ToolError("The drawing could not be written to " + target);
+    }
+
     json commitDrawing(core::Drawing drawing, const char* name) {
         drawingBuilder.anchorAnnotations(drawing);
         if (!history.execute(document, std::make_unique<core::SetDrawingCommand>(std::move(drawing), name))) {

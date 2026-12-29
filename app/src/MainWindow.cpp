@@ -3639,6 +3639,14 @@ std::vector<ctrl3d::geom::CollisionPair> MainWindow::collisionsAt(const std::vec
             if (const ctrl3d::core::Joint* driver = m_document.findJoint(joint.driver)) {
                 fitted.push_back({driver->moving, joint.moving});
             }
+            // A chain's links lie in the teeth of every sprocket it drives.
+            for (const auto& runner : joint.runners)
+                for (const auto& mark : runner.marks) {
+                    fitted.push_back({joint.moving, mark.component});
+                    fitted.push_back({joint.base, mark.component});
+                    for (const ctrl3d::core::Joint& each : m_document.joints())
+                        if (each.driver == joint.id) fitted.push_back({each.moving, mark.component});
+                }
         }
         // A delta robot's rods and platform move without joints: in its ball joints they fit.
         for (const auto& robot : ctrl3d::io::robotsOf(m_document)) {

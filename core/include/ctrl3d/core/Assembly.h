@@ -122,6 +122,58 @@ using JointId = std::uint64_t;
 // component follows from the base, the value and where it stood against the
 // base when the joint was made ('rest'). Joints in a row make an arm: each
 // base may itself be moved by another joint.
+// What a joint carries along a path: the links of a chain round its sprockets, the pieces on a belt, the
+// links of a cable carrier. The path lies in the XY plane of 'frame', which stands in the coordinates of
+// the joint's base; the joint's value times 'scale' is how far along it (mm) everything has gone.
+struct Runner {
+    enum class Kind { Loop, Carrier };
+    // A wheel the loop goes round, in the order it meets them, counter-clockwise; one 'outside' has the
+    // loop on its other side and turns the other way.
+    struct Wheel {
+        double x = 0.0, y = 0.0, radius = 0.0;  // of the line that keeps its length (the pins, the cords)
+        bool outside = false;
+        bool operator==(const Wheel&) const = default;
+    };
+    struct Mark {
+        ComponentId component = 0;
+        double at = 0.0;  // where along the path its origin is while the joint is at 0
+        bool operator==(const Mark&) const = default;
+    };
+    std::string name;
+    Kind kind = Kind::Loop;
+    std::vector<Wheel> wheels;
+    // The length of a link: it lies straight between two points of the path, and on a wheel the pins are
+    // that far apart. 0: a belt, along the path itself.
+    double pitch = 0.0;
+    // A carrier: from its fixed end at the origin along +X, round a bend of 'radius' and back above
+    // (below when 'under') to its moving end, which is at X = 'reach' + the joint's value x 'scale'.
+    double radius = 0.0, length = 0.0, reach = 0.0;
+    bool under = false;
+    Transform frame;
+    double scale = 1.0;
+    std::vector<Mark> marks;  // a component's own +X goes along the path, its +Y to the left of it
+
+    bool operator==(const Runner&) const = default;
+};
+struct RunnerPoint {
+    double x = 0.0, y = 0.0;
+    double angle = 0.0;  // of the direction of travel, radians
+};
+// How long a loop is along its path, counted in links on the wheels (a whole number of pitches closes it).
+double runnerLength(const Runner& runner);
+// The point 'at' mm along the path with the joint at 'value'.
+RunnerPoint runnerPoint(const Runner& runner, double at, double value = 0.0);
+// The path in pieces: from where each straight one starts to where it ends, and the arc on the wheel after it.
+struct RunnerPiece {
+    double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;  // the straight piece to wheel 'wheel'
+    std::size_t wheel = 0;
+    double from = 0.0, turn = 0.0;  // the arc: where on the wheel it begins and how far it goes, radians, turning with the travel
+    double length = 0.0, arc = 0.0;  // both as runnerLength counts them
+};
+std::vector<RunnerPiece> runnerPieces(const Runner& runner);
+// Where a component at 'at' is in the runner's frame.
+Transform runnerPlace(const Runner& runner, double at, double value = 0.0);
+
 struct Joint {
     enum class Type { Revolute, Prismatic };
     JointId id = 0;
@@ -147,6 +199,8 @@ struct Joint {
     double offset = 0.0;
     // The fastest it may move, degrees or millimetres a second; 0: not said.
     double speed = 0.0;
+    // Chains, belts and cable carriers it moves.
+    std::vector<Runner> runners;
 
     bool operator==(const Joint&) const = default;
 };
@@ -173,6 +227,11 @@ Joint makeJoint(Joint::Type type, const Component& base, const Component& moving
 // carry. A joint whose components are missing, or that would close a loop,
 // is left out.
 void applyJoints(std::vector<Component>& components, const std::vector<Joint>& joints);
+// Every component a joint moves: its own and those its runners carry.
+std::vector<ComponentId> movedBy(const std::vector<Joint>& joints);
+// Whether two components touch because they are made to: the two of a joint, a joint and the one it follows,
+// a chain's links with each other and with everything their joint and those it drives move.
+bool fittedByJoints(const std::vector<Joint>& joints, ComponentId a, ComponentId b);
 
 // Inverse kinematics: changes the values of the joints that carry 'tip' (its
 // own joint and those of the bases up the chain) so that the point 'local'

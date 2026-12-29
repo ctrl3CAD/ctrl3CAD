@@ -1581,7 +1581,8 @@ std::optional<DrawingTable> tableOf(const std::map<std::string, std::string>& p,
     DrawingTable t;
     t.widths = {58.0, 36.0};
     t.header = true;
-    t.cells.push_back({"Gear data", ""});
+    const auto title = p.find("Gear table");
+    t.cells.push_back({title == p.end() ? "Gear data" : title->second, ""});
     for (int i = 1;; ++i) {
         char key[32];
         std::snprintf(key, sizeof key, "Gear row %02d", i);
