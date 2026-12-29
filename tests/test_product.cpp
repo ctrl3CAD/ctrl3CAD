@@ -327,6 +327,7 @@ TEST_CASE("Geared motors with one stage, with gears before their gears, shrink d
         if (!kernel->isExact()) continue;
         const auto built = geom::buildModel(*kernel, *part);
         CHECK(built.errors.empty());
+        CHECK(kernel->solids(built.shape) == 1);
         const auto mesh = kernel->tessellate(built.shape);
         REQUIRE_FALSE(mesh.positions.empty());
         double low[3] = {1e9, 1e9, 1e9}, high[3] = {-1e9, -1e9, -1e9};

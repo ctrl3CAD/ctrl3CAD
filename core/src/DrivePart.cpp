@@ -455,7 +455,7 @@ std::optional<Document> drivePart(const DriveShape& s, const std::string& name) 
     if (!s.unit() && s.pilotHeight > 0.0) round(part, 0.0, s.pilotHeight, s.pilot, "Centring");
     // One wider than the centring is the machined face, behind it.
     if (s.collar > s.shaft && s.collarLength > 0.0 && !(s.unit() && s.pilotHeight > 0.0 && s.collar > s.pilot)) round(part, 0.0, s.collarLength, s.collar, "Collar");
-    if (!s.hollow()) round(part, -s.recess, s.shaftLength + s.recess, s.shaft, "Shaft");
+    if (const double behind = std::max(s.recess, s.socketDepth); !s.hollow()) round(part, -behind, s.shaftLength + behind, s.shaft, "Shaft");
     // A key whose length is not said takes most of the shaft.
     const double keyLength = s.keyLength > 0.0 ? s.keyLength : s.shaftLength * 0.8, keyEnd = s.keyLength > 0.0 ? (s.keyEnd > 0.0 ? s.keyEnd : std::max(0.0, s.shaftLength - s.keyLength) / 2.0) : s.shaftLength * 0.1;
     if (!s.hollow() && s.keyWidth > 0.0 && keyLength > s.keyWidth && s.keyHeight > 0.0) {
