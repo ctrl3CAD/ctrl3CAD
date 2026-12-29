@@ -658,14 +658,14 @@ Shape wheelSolid(Kernel& kernel, const core::chain::WheelForm& form, std::string
     const core::chain::BodySizes& body = form.body;
     std::vector<Shape> added;
     for (std::size_t i = 1; i < form.turned.size(); ++i) added.push_back(turn(form.turned[i]));
-    if (body.front > 0.0) added.push_back(kernel.extrude({disc(body.hubDiameter / 2.0)}, at(form.width), 0.0, body.front));
-    if (body.back > 0.0 && body.hubDiameter > 0.0) added.push_back(kernel.extrude({disc(body.hubDiameter / 2.0)}, at(0.0), -body.back, 0.0));
+    if (body.front > 0.0) added.push_back(kernel.extrude({disc(body.hubDiameter / 2.0)}, at(form.width + form.flange), 0.0, body.front));
+    if (body.back > 0.0 && body.hubDiameter > 0.0) added.push_back(kernel.extrude({disc(body.hubDiameter / 2.0)}, at(-form.flange), -body.back, 0.0));
     for (const Shape& each : added)
         if (each.isNull()) return failed("the kernel could not make the hub");
     if (!added.empty()) shape = kernel.fuseTouching(shape, added);
     if (shape.isNull()) return failed("the kernel could not join the hub");
     std::vector<Shape> cuts;
-    const double low = -body.back - 1.0, high = form.width + body.front + 1.0;
+    const double low = -form.flange - body.back - 1.0, high = form.width + form.flange + body.front + 1.0;
     if (!form.cone.points.empty()) cuts.push_back(turn(form.cone));
     if (form.hole.isCircle || !form.hole.points.empty()) {
         core::Profile hole;
@@ -674,7 +674,7 @@ Shape wheelSolid(Kernel& kernel, const core::chain::WheelForm& form, std::string
     }
     for (int i = 0; i < form.holes && body.holes > 0.0; ++i) {
         const double a = kPi / 2.0 + 2.0 * kPi * (i + 0.5) / form.holes, r = body.holeCircle / 2.0;
-        cuts.push_back(kernel.extrude({disc(body.holes / 2.0, r * std::cos(a), r * std::sin(a))}, at(0.0), -1.0, form.width + 1.0));
+        cuts.push_back(kernel.extrude({disc(body.holes / 2.0, r * std::cos(a), r * std::sin(a))}, at(0.0), low, high));
     }
     for (const core::chain::WheelForm::Drill& d : form.drills) cuts.push_back(kernel.extrude({disc(d.diameter / 2.0, d.x, d.y)}, at(0.0), d.low, d.high));
     if (form.slit > 0.0) {

@@ -1,15 +1,18 @@
 #include "ctrl3d/core/ChainDrive.h"
 
+#include "WheelDetail.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 
 namespace ctrl3d::core::chain {
 
-namespace {
+using namespace detail;
 
-constexpr double kPi = 3.14159265358979323846;
+namespace detail {
 
 std::string number(double v) {
     char text[32];
@@ -52,6 +55,17 @@ void finish(Document& part, const std::string& material, std::map<std::string, s
     part.setProperties(std::move(properties));
     part.markSaved();
 }
+
+Loop polygon(std::vector<Point2> points) {
+    Loop loop;
+    loop.edges.assign(points.size(), LoopEdge{});
+    loop.points = std::move(points);
+    return loop;
+}
+
+}  // namespace detail
+
+namespace {
 
 int strandsOf(int strands) { return std::clamp(strands, 1, 3); }
 
@@ -202,7 +216,7 @@ void drawLoop(Sketch& sketch, const Loop& loop) {
     }
 }
 
-namespace {
+namespace detail {
 
 // The holes for the bush's screws lie on the joint, half in each.
 void bushScrews(WheelForm& form, const TaperBush& bush, double front) {
@@ -214,10 +228,11 @@ void bushScrews(WheelForm& form, const TaperBush& bush, double front) {
 
 void bodyForm(WheelForm& form, const WheelBody& body, double room, double rim) {
     std::vector<std::string> problems;
-    form.body = bodySizes(body, form.width, room, rim, problems);
+    form.body = bodySizes(body, form.width + 2.0 * form.flange, room, rim, problems);
+    form.body.tapAt -= form.flange;
     if (!problems.empty() && form.error.empty()) form.error = problems.front();
     form.holes = body.holes;
-    const double low = -form.body.back, high = form.width + form.body.front;
+    const double low = -form.flange - form.body.back, high = form.width + form.flange + form.body.front;
     if (const TaperBush* bush = findBush(body.bush)) {
         // Four degrees each side, its large end on the front.
         const double lean = std::tan(4.0 * kPi / 180.0), r = bush->diameter / 2.0;
@@ -235,11 +250,11 @@ void bodyParams(std::map<std::string, double>& p, const WheelBody& b) {
     p["setScrew"] = b.setScrew, p["holes"] = b.holes, p["holeDiameter"] = b.holeDiameter;
 }
 
-double valueOf(const std::map<std::string, double>& p, const char* key, double fallback = 0.0) {
+double valueOf(const std::map<std::string, double>& p, const char* key, double fallback) {
     const auto it = p.find(key);
     return it == p.end() ? fallback : it->second;
 }
-int countOf(const std::map<std::string, double>& p, const char* key, int fallback = 0) { return static_cast<int>(std::lround(valueOf(p, key, fallback))); }
+int countOf(const std::map<std::string, double>& p, const char* key, int fallback) { return static_cast<int>(std::lround(valueOf(p, key, fallback))); }
 
 WheelBody bodyOf(const std::map<std::string, double>& p) {
     WheelBody b;
@@ -261,8 +276,6 @@ const Size* sizeOf(const std::map<std::string, double>& p) {
     return nullptr;
 }
 
-constexpr int kSprocket = 1, kIdler = 2, kBush = 3;
-
 Document wheelPart(const std::string& name, const std::string& material, const std::map<std::string, double>& params) {
     Document part(DocumentType::Part, name);
     Feature wheel;
@@ -274,7 +287,7 @@ Document wheelPart(const std::string& name, const std::string& material, const s
     return part;
 }
 
-}  // namespace
+}  // namespace detail
 
 bool isWheel(const std::map<std::string, double>& params) { return params.count("wheel") > 0; }
 
@@ -400,7 +413,7 @@ std::vector<std::pair<std::string, std::string>> dataRows(const Sprocket& s) {
             {"Over pins Ø" + number(g.measuringPin), number(g.overPins, 3)}};
 }
 
-namespace {
+namespace detail {
 
 std::map<std::string, std::string> tableProperties(const std::vector<std::pair<std::string, std::string>>& rows, const std::string& kind, const std::string& title) {
     std::map<std::string, std::string> out{{"Gear kind", kind}, {"Gear table", title}};
@@ -414,7 +427,7 @@ std::map<std::string, std::string> tableProperties(const std::vector<std::pair<s
     return out;
 }
 
-}  // namespace
+}  // namespace detail
 
 std::map<std::string, double> paramsOf(const Sprocket& s) {
     std::map<std::string, double> p;
@@ -443,13 +456,6 @@ std::map<std::string, double> idlerParams(const Layout& layout, const Wheel& whe
 }
 
 namespace {
-
-Loop polygon(std::vector<Point2> points) {
-    Loop loop;
-    loop.edges.assign(points.size(), LoopEdge{});
-    loop.points = std::move(points);
-    return loop;
-}
 
 WheelForm sprocketForm(const Sprocket& s) {
     WheelForm form;
@@ -506,6 +512,7 @@ WheelForm sprocketForm(const Sprocket& s) {
 }  // namespace
 
 WheelForm wheelForm(const std::map<std::string, double>& p) {
+    if (countOf(p, "wheel") >= kTimingPulley) return belt::detail::pulleyForm(p);
     if (countOf(p, "wheel") == kSprocket) return sprocketForm(sprocketOf(p));
     WheelForm form;
     if (countOf(p, "wheel") == kBush) {
@@ -539,9 +546,13 @@ WheelForm wheelForm(const std::map<std::string, double>& p) {
     return form;
 }
 
-double pitchDiameter(const std::map<std::string, double>& p) { return countOf(p, "wheel") == kSprocket ? geometry(sprocketOf(p)).pitchDiameter : 0.0; }
+double pitchDiameter(const std::map<std::string, double>& p) {
+    if (countOf(p, "wheel") >= kTimingPulley) return belt::detail::pulleyPitchDiameter(p);
+    return countOf(p, "wheel") == kSprocket ? geometry(sprocketOf(p)).pitchDiameter : 0.0;
+}
 
 std::map<std::string, std::string> wheelProperties(const std::map<std::string, double>& p) {
+    if (countOf(p, "wheel") >= kTimingPulley) return belt::detail::pulleyProperties(p);
     std::map<std::string, std::string> out;
     if (countOf(p, "wheel") == kBush) {
         out["Description"] = "Taper bush " + std::to_string(countOf(p, "bush")) + " Ø" + number(valueOf(p, "bore"));
@@ -729,6 +740,60 @@ Runner runnerOf(const Size& size, const std::vector<Wheel>& wheels) {
 
 }  // namespace
 
+namespace detail {
+
+double closeLoop(Runner& runner, std::size_t moved, double dx, double dy, const std::function<double(double)>& target, bool given, double step, const std::string& what, std::string& error) {
+    std::vector<Runner::Wheel>& wheels = runner.wheels;
+    if (std::hypot(dx, dy) < 1e-9) {
+        dx = dy = 0.0;
+        for (std::size_t i = 0; i < wheels.size(); ++i)
+            if (i != moved) dx += wheels[moved].x - wheels[i].x, dy += wheels[moved].y - wheels[i].y;
+    }
+    const double far = std::hypot(dx, dy);
+    if (far > 1e-9) dx /= far, dy /= far;
+    const Runner::Wheel start = wheels[moved];
+    const auto length = [&](double t) {
+        wheels[moved].x = start.x + dx * t, wheels[moved].y = start.y + dy * t;
+        return runnerLength(runner);
+    };
+    double now = length(0.0), from = 0.0;
+    // Too near for it to go round: apart until it does.
+    for (int i = 0; i < 400 && now <= 0.0; ++i) now = length(from += 2.0 * step);
+    if (now <= 0.0) {
+        wheels[moved] = start;
+        error = "The " + what + " does not go round these wheels: they touch or stand in the wrong order (counter-clockwise)";
+        return 0.0;
+    }
+    const double wanted = target(now);
+    // Out or in along the line until the length fits.
+    double low = from, high = from, atLow = now, atHigh = now;
+    bool found = std::abs(now - wanted) < 1e-9;
+    for (int i = 0; i < 4000 && !found; ++i) {
+        const double t = high + step, value = length(t);
+        if (value > 0.0 && (value - wanted) * (atHigh - wanted) <= 0.0) { low = high, atLow = atHigh, high = t, found = true; break; }
+        if (value > 0.0) high = t, atHigh = value;
+        const double u = low - step, less = length(u);
+        if (less > 0.0 && (less - wanted) * (atLow - wanted) <= 0.0) { high = low, low = u, atLow = less, found = true; break; }
+        if (less > 0.0) low = u, atLow = less;
+        if (value <= 0.0 && less <= 0.0) break;
+        if (i > 400 && !given) break;
+    }
+    if (!found) {
+        wheels[moved] = start;
+        error = "Moving wheel " + std::to_string(moved + 1) + " that way does not close a " + what + " " + number(wanted) + " mm long";
+        return 0.0;
+    }
+    for (int i = 0; i < 100 && high - low > 1e-10; ++i) {
+        const double t = (low + high) / 2.0, value = length(t);
+        if ((value - wanted) * (atLow - wanted) > 0.0) low = t, atLow = value;
+        else high = t;
+    }
+    length((low + high) / 2.0);
+    return wanted;
+}
+
+}  // namespace detail
+
 Fitted fit(const Layout& layout) {
     Fitted out;
     out.layout = layout;
@@ -749,56 +814,17 @@ Fitted fit(const Layout& layout) {
         }
     const double p = size->pitch;
     const std::size_t moved = layout.adjust >= 0 && layout.adjust < static_cast<int>(wheels.size()) ? static_cast<std::size_t>(layout.adjust) : wheels.size() - 1;
-    double dx = layout.alongX, dy = layout.alongY;
-    if (std::hypot(dx, dy) < 1e-9 || (wheels.size() == 2 && layout.alongX == 1.0 && layout.alongY == 0.0)) {
-        dx = dy = 0.0;
-        for (std::size_t i = 0; i < wheels.size(); ++i)
-            if (i != moved) dx += wheels[moved].x - wheels[i].x, dy += wheels[moved].y - wheels[i].y;
-    }
-    const double far = std::hypot(dx, dy);
-    if (far > 1e-9) dx /= far, dy /= far;
-    const Wheel start = wheels[moved];
-    const auto length = [&](double t) {
-        wheels[moved].x = start.x + dx * t, wheels[moved].y = start.y + dy * t;
-        return runnerLength(runnerOf(*size, wheels));
-    };
-    double now = length(0.0);
-    // Too near for the chain to go round: apart until it does.
-    double from = 0.0;
-    for (int i = 0; i < 400 && now <= 0.0; ++i) now = length(from += p);
-    if (now <= 0.0) {
-        wheels[moved] = start;
-        out.problems.push_back("The chain does not go round these wheels: they touch or stand in the wrong order (counter-clockwise)");
+    const bool away = wheels.size() == 2 && layout.alongX == 1.0 && layout.alongY == 0.0;
+    Runner path = runnerOf(*size, wheels);
+    std::string why;
+    const double target = closeLoop(path, moved, away ? 0.0 : layout.alongX, away ? 0.0 : layout.alongY,
+                                    [&](double now) { return p * (layout.links > 0 ? layout.links : std::max(8, 2 * static_cast<int>(std::lround(now / p / 2.0)))); }, layout.links > 0, p / 2.0, "chain", why);
+    if (target <= 0.0) {
+        out.problems.push_back(why);
         return out;
     }
-    const int links = layout.links > 0 ? layout.links : std::max(8, 2 * static_cast<int>(std::lround(now / p / 2.0)));
-    const double target = links * p;
-    // Out or in along the line until the links fit.
-    double low = from, high = from, atLow = now, atHigh = now;
-    const double step = p / 2.0;
-    bool found = std::abs(now - target) < 1e-9;
-    for (int i = 0; i < 4000 && !found; ++i) {
-        const double t = high + step, value = length(t);
-        if (value > 0.0 && (value - target) * (atHigh - target) <= 0.0) { low = high, atLow = atHigh, high = t, atHigh = value, found = true; break; }
-        if (value > 0.0) high = t, atHigh = value;
-        const double u = low - step, less = length(u);
-        if (less > 0.0 && (less - target) * (atLow - target) <= 0.0) { high = low, atHigh = atLow, low = u, atLow = less, found = true; break; }
-        if (less > 0.0) low = u, atLow = less;
-        if (value <= 0.0 && less <= 0.0) break;
-        if (i > 200 && layout.links <= 0) break;
-    }
-    if (!found) {
-        wheels[moved] = start;
-        length(0.0);
-        out.problems.push_back("Moving wheel " + std::to_string(moved + 1) + " that way does not close a chain of " + std::to_string(links) + " links");
-        return out;
-    }
-    for (int i = 0; i < 100 && high - low > 1e-10; ++i) {
-        const double t = (low + high) / 2.0, value = length(t);
-        if ((value - target) * (atLow - target) > 0.0) low = t, atLow = value;
-        else high = t;
-    }
-    length((low + high) / 2.0);
+    const int links = static_cast<int>(std::lround(target / p));
+    wheels[moved].x = path.wheels[moved].x, wheels[moved].y = path.wheels[moved].y;
     out.layout.links = links;
     out.length = target;
     out.runner = runnerOf(*size, wheels);
@@ -1043,26 +1069,26 @@ double bushShaft(const WheelBody& body) {
 }
 
 // The plate behind the wheels with a shaft for each.
-Document framePart(const Fitted& f, double back, double front) {
+Document framePart(const Making& f, double back, double front) {
     Document part(DocumentType::Part, "Frame");
     double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
-    for (std::size_t i = 0; i < f.layout.wheels.size(); ++i) {
-        const Runner::Wheel& w = f.runner.wheels[i];
+    for (const Runner::Wheel& w : f.runner.wheels) {
         const double r = std::max(20.0, w.radius * 0.5);
         x0 = std::min(x0, w.x - r), x1 = std::max(x1, w.x + r), y0 = std::min(y0, w.y - r), y1 = std::max(y1, w.y + r);
     }
-    const double gap = 0.25 * f.runner.pitch + 3.0, thick = std::max(6.0, std::round((x1 - x0) / 60.0));
+    const double gap = 0.25 * std::min(60.0, f.runner.pitch) + 3.0, thick = std::max(6.0, std::round((x1 - x0) / 60.0));
     Sketch plate = on(back - gap - thick);
     closed(plate, {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}});
     made(part, FeatureType::Extrude, std::move(plate), {{"depth", thick}}, "Plate");
-    for (const Wheel& w : f.layout.wheels) {
-        const TaperBush* bush = findBush(w.body.bush);
-        const double bore = bush ? bushShaft(w.body) : w.body.bore;
+    for (const Making::Wheel& w : f.wheels) {
+        const WheelBody body = bodyOf(w.params);
+        const TaperBush* bush = findBush(body.bush);
+        const double bore = bush ? bushShaft(body) : body.bore;
         if (bore <= 0.0) continue;
         // Shaped bores turn on the round shaft inside them.
         double r = bore / 2.0;
         if (!bush) {
-            const Loop hole = gear::shaftLoop(holeOf(w.body, 10.0));
+            const Loop hole = gear::shaftLoop(holeOf(body, 10.0));
             for (std::size_t i = 0; i < hole.points.size() && !hole.isCircle; ++i) {
                 const Point2 &a = hole.points[i], &b = hole.points[(i + 1) % hole.points.size()];
                 r = std::min({r, std::hypot(a.x, a.y), std::hypot((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)});
@@ -1078,22 +1104,25 @@ Document framePart(const Fitted& f, double back, double front) {
 
 std::string plainName(const std::string& name) {
     std::string out;
-    for (const char c : name) out += (c == ' ' || c == '/') ? '_' : c;
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        if (name.compare(i, 2, "\xC3\x98") == 0) out += 'd', ++i;  // a diameter's sign
+        else out += (name[i] == ' ' || name[i] == '/') ? '_' : name[i];
+    }
     return out;
 }
 
 }  // namespace
 
-Built build(const Fitted& f, const BuildOptions& o) {
+namespace detail {
+
+Built assemble(const Making& f, const BuildOptions& o) {
     Built out;
-    const Size* size = findSize(f.layout.chain);
-    if (size == nullptr || f.runner.wheels.empty()) {
-        out.error = f.problems.empty() ? "There is no chain" : f.problems.front();
-        return out;
-    }
-    const int strands = strandsOf(f.layout.strands);
     const auto file = [&](Document part) {
-        const std::string name = plainName(part.name());
+        // Two alike in name but not in shape are told apart by a number.
+        const std::string base = plainName(part.name());
+        std::string name = base;
+        const auto taken = [&] { return std::any_of(out.files.begin(), out.files.end(), [&](const Built::File& each) { return each.name == name; }); };
+        for (int n = 2; taken(); ++n) name = base + "_" + std::to_string(n);
         out.files.push_back({name, std::move(part)});
         return static_cast<int>(out.files.size()) - 1;
     };
@@ -1108,50 +1137,34 @@ Built build(const Fitted& f, const BuildOptions& o) {
         return out.components.back();
     };
     // The wheels: one part for those alike.
-    const double middle = f.runner.frame.m[11];
-    double back = 0.0, front = 2.0 * middle;
+    const auto turned = [&](std::size_t i) { return Transform::rotation(0.0, 0.0, 1.0, f.wheels[i].turn * kPi / 180.0); };
+    double back = 0.0, front = 0.0;
     std::vector<int> partOf;
-    const bool standing = o.standing.size() == f.layout.wheels.size();
-    for (std::size_t i = 0; i < o.standing.size() && standing; ++i) {
-        const Wheel& w = f.layout.wheels[i];
+    const bool standing = o.standing.size() == f.wheels.size();
+    for (std::size_t i = 0; i < f.wheels.size() && standing; ++i) {
+        const Making::Wheel& w = f.wheels[i];
         Component c = o.standing[i];
         const Transform local = o.at.inverse() * c.placement;
-        Transform turn = Transform::rotation(0.0, 0.0, 1.0, f.turns[i] * kPi / 180.0 - std::atan2(local.m[4], local.m[0])) * Transform::translation(-local.m[3], -local.m[7], 0.0);
+        const Transform turn = Transform::rotation(0.0, 0.0, 1.0, w.turn * kPi / 180.0 - std::atan2(local.m[4], local.m[0])) * Transform::translation(-local.m[3], -local.m[7], 0.0);
         c.placement = o.at * Transform::translation(w.x, w.y, 0.0) * turn * local;
         out.stood.push_back(std::move(c));
     }
-    for (std::size_t i = 0; i < f.layout.wheels.size() && !standing; ++i) {
-        const Wheel& w = f.layout.wheels[i];
+    std::vector<WheelForm> forms;
+    for (std::size_t i = 0; i < f.wheels.size() && !standing; ++i) {
+        const Making::Wheel& w = f.wheels[i];
+        forms.push_back(wheelForm(w.params));
+        const WheelForm& form = forms.back();
+        if (!form.error.empty()) {
+            out.error = w.name + ": " + form.error;
+            return out;
+        }
+        back = std::min(back, w.z - form.flange - form.body.back), front = std::max(front, w.z + form.width + form.flange + form.body.front);
         int which = -1;
-        for (std::size_t k = 0; k < i && which < 0; ++k) {
-            const Wheel& other = f.layout.wheels[k];
-            if (other.teeth == w.teeth && other.diameter == w.diameter && other.body == w.body) which = partOf[k];
-        }
-        double z = 0.0;
-        if (w.teeth > 0) {
-            Sprocket s;
-            s.chain = size->name, s.strands = strands, s.teeth = w.teeth, s.body = w.body;
-            const SprocketGeometry g = geometry(s);
-            back = std::min(back, -g.backHub), front = std::max(front, g.all + g.frontHub);
-            if (which < 0) {
-                Document part = sprocketPart(s);
-                std::string name = plainName(part.name());
-                const auto taken = [&](const std::string& n) { return std::any_of(out.files.begin(), out.files.end(), [&](const Built::File& each) { return each.name == n; }); };
-                const std::string base = name;
-                for (int n = 2; taken(name); ++n) name = base + "_" + std::to_string(n);
-                which = file(std::move(part));
-                out.files.back().name = name;
-            }
-        } else {
-            const double width = size->width[strands - 1] * 1.05;
-            z = middle - width / 2.0;
-            std::vector<std::string> problems;
-            const BodySizes b = bodySizes(w.body, width, w.diameter * 0.9, w.diameter * 0.85, problems);
-            back = std::min(back, z - b.back), front = std::max(front, z + width + b.front);
-            if (which < 0) which = file(idlerPart(f.layout, w));
-        }
+        for (std::size_t k = 0; k < i && which < 0; ++k)
+            if (f.wheels[k].params == w.params) which = partOf[k];
+        if (which < 0) which = file(wheelPart(wheelProperties(w.params)["Description"], "steel", w.params));
         partOf.push_back(which);
-        add(wheelName(f.layout, i), which, Transform::translation(w.x, w.y, z) * Transform::rotation(0.0, 0.0, 1.0, f.turns[i] * kPi / 180.0));
+        add(w.name, which, Transform::translation(w.x, w.y, w.z) * turned(i));
     }
     const std::vector<Component> wheels = standing ? out.stood : out.components;
     // A wheel that turns already keeps its joint.
@@ -1173,22 +1186,17 @@ Built build(const Fitted& f, const BuildOptions& o) {
     // Taper bushes turn with their wheels.
     std::vector<std::pair<std::size_t, std::size_t>> bushes;  // component, wheel
     for (std::size_t i = 0; i < wheels.size() && !standing; ++i) {
-        const Wheel& w = f.layout.wheels[i];
-        const TaperBush* bush = findBush(w.body.bush);
+        const Making::Wheel& w = f.wheels[i];
+        const WheelBody body = bodyOf(w.params);
+        const TaperBush* bush = findBush(body.bush);
         if (bush == nullptr) continue;
-        Document part = bushPart(bush->name, bushShaft(w.body));
+        Document part = bushPart(bush->name, bushShaft(body));
         int which = -1;
         for (std::size_t k = 0; k < out.files.size(); ++k)
             if (out.files[k].name == plainName(part.name())) which = static_cast<int>(k);
-        const std::string name = "Taper bush " + bush->name;
         if (which < 0) which = file(std::move(part));
-        std::vector<std::string> ignored;
-        double z = 0.0, wide = middle * 2.0;
-        if (w.teeth <= 0) wide = size->width[strands - 1] * 1.05, z = middle - wide / 2.0;
-        const double room = w.teeth > 0 ? 1e9 : w.diameter * 0.9;
-        const BodySizes b = bodySizes(w.body, wide, room, room, ignored);
         bushes.push_back({out.components.size(), i});
-        add(name, which, Transform::translation(w.x, w.y, z + wide + b.front) * Transform::rotation(0.0, 0.0, 1.0, f.turns[i] * kPi / 180.0));
+        add("Taper bush " + bush->name, which, Transform::translation(w.x, w.y, w.z + forms[i].width + forms[i].flange + forms[i].body.front) * turned(i));
     }
     Component base;
     if (!standing && (o.frame || !o.base)) base = add("Frame", file(framePart(f, back, front)), Transform{}, true);
@@ -1198,21 +1206,23 @@ Built build(const Fitted& f, const BuildOptions& o) {
         out.error = "The wheels need a component they turn on: fix the frame";
         return out;
     }
-    const std::string chainName = f.runner.name.empty() ? "Chain" : f.runner.name;
+    const auto coloured = [&](std::uint32_t color) { out.components.back().color = color; };
+    if (!standing && base.name == "Frame" && !out.components.empty()) coloured(0xFFB9C3CC);
     Runner runner = f.runner;
-    if (o.links) {
-        const int inner = file(innerLink(*size, strands));
-        const int outer = file(outerLink(*size, strands));
-        const int closing = file(f.layout.links % 2 ? crankedLink(*size, strands) : outerLink(*size, strands, true));
-        for (int i = 0; i < f.layout.links; ++i) {
-            const bool last = i + 1 == f.layout.links;
-            const double at = i * size->pitch;
-            const Component& link = add((last ? "Closing link" : i % 2 ? "Outer link " : "Inner link ") + (last ? std::string() : std::to_string(i / 2 + 1)), last ? closing : i % 2 ? outer : inner,
-                                        runner.frame * runnerPlace(runner, at));
-            runner.marks.push_back({link.id, at});
+    if (f.band) {
+        const int which = file(*f.band);
+        for (const double z : f.bandAt) {
+            add(f.band->name(), which, runner.frame * Transform::translation(0.0, 0.0, z), true);
+            coloured(f.bandColor);
         }
-    } else {
-        add(chainName, file(bandPart(f)), runner.frame, true);
+    }
+    std::vector<int> kinds;
+    if (!f.pieces.empty())
+        for (const Document& kind : f.kinds) kinds.push_back(file(kind));
+    for (const Making::Piece& piece : f.pieces) {
+        const Component& carried = add(piece.name, kinds[static_cast<std::size_t>(piece.kind)], runner.frame * runnerPlace(runner, piece.at));
+        runner.marks.push_back({carried.id, piece.at});
+        coloured(f.colors[static_cast<std::size_t>(piece.kind)]);
     }
     // The path stands in the base's coordinates.
     runner.frame = base.placement.inverse() * o.at * runner.frame;
@@ -1220,14 +1230,14 @@ Built build(const Fitted& f, const BuildOptions& o) {
     JointId next = o.joints, first = 0;
     double firstWay = 1.0, firstValue = 0.0;
     for (std::size_t i = 0; i < wheels.size(); ++i) {
-        const Wheel& w = f.layout.wheels[i];
+        const Making::Wheel& w = f.wheels[i];
         const std::array<double, 3> point = o.at.apply({w.x, w.y, 0.0});
         Joint j;
         double way = 1.0, value = 0.0;
         const Joint* had = jointOf(i);
         if (had) {
             if (had->type != Joint::Type::Revolute) {
-                out.error = wheels[i].name + " slides on its joint, a chain needs it to turn";
+                out.error = wheels[i].name + " slides on its joint, it has to turn";
                 return out;
             }
             if (i > 0 && had->driver != 0 && had->driver != first) {
@@ -1264,31 +1274,63 @@ Built build(const Fitted& f, const BuildOptions& o) {
             j.runners.push_back(runner);
         } else {
             j.driver = first;
-            j.ratio = f.ratios[i] * way * firstWay;
+            j.ratio = w.ratio * way * firstWay;
             j.offset = value - j.ratio * firstValue;
         }
         (had ? out.changed : out.joints).push_back(std::move(j));
     }
     for (const auto& [component, wheel] : bushes) {
-        const Wheel& w = f.layout.wheels[wheel];
+        const Making::Wheel& w = f.wheels[wheel];
         Joint j = makeJoint(Joint::Type::Revolute, base, out.components[component], o.at.apply({w.x, w.y, 0.0}), normal);
         j.id = ++next, j.name = out.components[component].name + " " + std::to_string(wheel + 1);
-        j.low = -1e6, j.high = 1e6, j.driver = first, j.ratio = f.ratios[wheel];
+        j.low = -1e6, j.high = 1e6, j.driver = first, j.ratio = w.ratio;
         out.joints.push_back(std::move(j));
-    }
-    for (std::size_t i = 0; i < out.components.size(); ++i) {
-        const std::string& name = out.components[i].name;
-        if (name == "Frame") out.components[i].color = 0xFFB9C3CC;
-        else if (name == "Closing link") out.components[i].color = 0xFFD9902F;
-        else if (name.rfind("Inner link", 0) == 0) out.components[i].color = 0xFF555B63;
-        else if (name.rfind("Outer link", 0) == 0) out.components[i].color = 0xFF8B929B;
     }
     Pose start, round;
     start.name = "Start", start.seconds = 0.0, start.values = {{first, 0.0}};
-    const double slowest = f.ratios.size() > 1 && std::abs(f.ratios.back()) > 1e-6 ? std::max(1.0, 1.0 / std::abs(f.ratios.back())) : 1.0;
+    const double slowest = f.wheels.size() > 1 && std::abs(f.wheels.back().ratio) > 1e-6 ? std::max(1.0, 1.0 / std::abs(f.wheels.back().ratio)) : 1.0;
     round.name = "One turn of the driven wheel", round.seconds = 4.0, round.values = {{first, 360.0 * slowest}};
     out.poses = {start, round};
     return out;
+}
+
+}  // namespace detail
+
+Built build(const Fitted& f, const BuildOptions& o) {
+    const Size* size = findSize(f.layout.chain);
+    if (size == nullptr || f.runner.wheels.empty()) {
+        Built out;
+        out.error = f.problems.empty() ? "There is no chain" : f.problems.front();
+        return out;
+    }
+    const int strands = strandsOf(f.layout.strands);
+    Making m;
+    m.runner = f.runner;
+    for (std::size_t i = 0; i < f.layout.wheels.size(); ++i) {
+        const Wheel& w = f.layout.wheels[i];
+        Making::Wheel out;
+        out.name = wheelName(f.layout, i), out.x = w.x, out.y = w.y, out.turn = f.turns[i], out.ratio = f.ratios[i];
+        if (w.teeth > 0) {
+            Sprocket s;
+            s.chain = size->name, s.strands = strands, s.teeth = w.teeth, s.body = w.body;
+            out.params = paramsOf(s);
+        } else {
+            out.params = idlerParams(f.layout, w);
+            out.z = f.runner.frame.m[11] - wheelForm(out.params).width / 2.0;
+        }
+        m.wheels.push_back(std::move(out));
+    }
+    if (o.links) {
+        m.kinds = {innerLink(*size, strands), outerLink(*size, strands), f.layout.links % 2 ? crankedLink(*size, strands) : outerLink(*size, strands, true)};
+        m.colors = {0xFF555B63, 0xFF8B929B, 0xFFD9902F};
+        for (int i = 0; i < f.layout.links; ++i) {
+            const bool last = i + 1 == f.layout.links;
+            m.pieces.push_back({last ? 2 : i % 2, last ? "Closing link" : (i % 2 ? "Outer link " : "Inner link ") + std::to_string(i / 2 + 1), i * size->pitch});
+        }
+    } else {
+        m.band = bandPart(f), m.bandColor = 0xFF6E757D;
+    }
+    return assemble(m, o);
 }
 
 void merge(const Built& built, std::vector<Component>& components, std::vector<Joint>& joints) {
@@ -1302,61 +1344,21 @@ void merge(const Built& built, std::vector<Component>& components, std::vector<J
     joints.insert(joints.end(), built.joints.begin(), built.joints.end());
 }
 
-Found layoutOf(const std::vector<Standing>& wheels) {
-    Found out;
-    if (wheels.size() < 2) {
-        out.error = "Choose two wheels at least, the driving one first";
-        return out;
-    }
-    const Transform& first = wheels.front().component.placement;
-    out.frame = first;
-    struct Seen {
-        Wheel wheel;
-        std::size_t which = 0;
-        double middle = 0.0;
-    };
-    std::vector<Seen> seen;
-    const Transform back = first.inverse();
-    for (std::size_t i = 0; i < wheels.size(); ++i) {
-        const auto value = [&](const char* key) {
-            const auto it = wheels[i].properties.find(key);
-            return it == wheels[i].properties.end() ? std::string() : it->second;
-        };
-        const std::string& name = wheels[i].component.name;
-        const std::string chain = value("Chain");
-        const Size* size = findSize(chain);
-        if (size == nullptr) {
-            out.error = name + " is not a sprocket or an idler of this program";
-            return out;
-        }
-        const int strands = chain.size() > 1 && chain[chain.size() - 2] == '-' ? strandsOf(chain.back() - '0') : 1;
-        if (i == 0) out.layout.chain = size->name, out.layout.strands = strands;
-        else if (out.layout.chain != size->name || out.layout.strands != strands) {
-            out.error = name + " is for the chain " + chain + ", the first one for " + designation(*findSize(out.layout.chain), out.layout.strands);
-            return out;
-        }
-        Seen s;
-        s.which = i;
-        s.wheel.teeth = std::atoi(value("Teeth").c_str());
-        s.wheel.diameter = std::atof(value("Idler diameter").c_str());
-        const Transform local = back * wheels[i].component.placement;
-        if (std::abs(std::abs(local.m[10]) - 1.0) > 1e-6) {
-            out.error = name + " is not parallel with the first wheel";
-            return out;
-        }
-        Sprocket sprocket;
-        sprocket.chain = out.layout.chain, sprocket.strands = strands, sprocket.teeth = std::max(6, s.wheel.teeth);
-        const double wide = s.wheel.teeth > 0 ? geometry(sprocket).all : std::atof(value("Idler width").c_str());
-        s.wheel.x = local.m[3], s.wheel.y = local.m[7];
-        s.middle = local.m[11] + local.m[10] * wide / 2.0;
-        if (std::abs(s.middle - (i == 0 ? s.middle : seen.front().middle)) > 0.02 * size->pitch) {
-            out.error = name + " is " + number(std::abs(s.middle - seen.front().middle), 2) + " mm out of line with the first wheel";
-            return out;
-        }
-        seen.push_back(s);
-    }
-    // Round the hull counter-clockwise; one that is inside it presses on the chain's back, between the two
-    // it lengthens the way the least.
+namespace detail {
+
+std::string standingAt(const Standing& standing, const Transform& frame, double wide, double middle, bool first, double tolerance, Seen& seen) {
+    const std::string& name = standing.component.name;
+    const Transform local = frame.inverse() * standing.component.placement;
+    if (std::abs(std::abs(local.m[10]) - 1.0) > 1e-6) return name + " is not parallel with the first wheel";
+    seen.wheel.x = local.m[3], seen.wheel.y = local.m[7];
+    seen.middle = local.m[11] + local.m[10] * wide / 2.0;
+    if (!first && std::abs(seen.middle - middle) > tolerance) return name + " is " + number(std::abs(seen.middle - middle), 2) + " mm out of line with the first wheel";
+    return {};
+}
+
+std::string orderRound(std::vector<Seen>& seen) {
+    // Round the hull counter-clockwise; one that is inside it presses on the back, between the two it
+    // lengthens the way the least.
     const auto cross = [](const Wheel& a, const Wheel& b, const Wheel& c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); };
     std::vector<Seen> sorted = seen, hull;
     std::sort(sorted.begin(), sorted.end(), [](const Seen& a, const Seen& b) { return a.wheel.x != b.wheel.x ? a.wheel.x < b.wheel.x : a.wheel.y < b.wheel.y; });
@@ -1383,12 +1385,58 @@ Found layoutOf(const std::vector<Standing>& wheels) {
         hull.insert(hull.begin() + static_cast<std::ptrdiff_t>(best), in);
     }
     const auto driving = std::find_if(hull.begin(), hull.end(), [](const Seen& h) { return h.which == 0; });
-    if (driving == hull.end() || driving->wheel.outside || driving->wheel.teeth <= 0) {
-        out.error = "The first wheel must be a sprocket inside the chain";
+    if (driving == hull.end() || driving->wheel.outside) return "The first wheel must stand on the inside";
+    std::rotate(hull.begin(), driving, hull.end());
+    seen = std::move(hull);
+    return {};
+}
+
+}  // namespace detail
+
+Found layoutOf(const std::vector<Standing>& wheels) {
+    Found out;
+    if (wheels.size() < 2) {
+        out.error = "Choose two wheels at least, the driving one first";
         return out;
     }
-    std::rotate(hull.begin(), driving, hull.end());
-    for (const Seen& s : hull) out.layout.wheels.push_back(s.wheel), out.order.push_back(s.which);
+    out.frame = wheels.front().component.placement;
+    std::vector<Seen> seen;
+    for (std::size_t i = 0; i < wheels.size(); ++i) {
+        const auto value = [&](const char* key) {
+            const auto it = wheels[i].properties.find(key);
+            return it == wheels[i].properties.end() ? std::string() : it->second;
+        };
+        const std::string& name = wheels[i].component.name;
+        const std::string chain = value("Chain");
+        const Size* size = findSize(chain);
+        if (size == nullptr) {
+            out.error = name + " is not a sprocket or an idler of this program";
+            return out;
+        }
+        const int strands = chain.size() > 1 && chain[chain.size() - 2] == '-' ? strandsOf(chain.back() - '0') : 1;
+        if (i == 0) out.layout.chain = size->name, out.layout.strands = strands;
+        else if (out.layout.chain != size->name || out.layout.strands != strands) {
+            out.error = name + " is for the chain " + chain + ", the first one for " + designation(*findSize(out.layout.chain), out.layout.strands);
+            return out;
+        }
+        Seen s;
+        s.which = i;
+        s.wheel.teeth = std::atoi(value("Teeth").c_str());
+        s.wheel.diameter = std::atof(value("Idler diameter").c_str());
+        if (i == 0 && s.wheel.teeth <= 0) {
+            out.error = "The first wheel must be a sprocket inside the chain";
+            return out;
+        }
+        Sprocket sprocket;
+        sprocket.chain = out.layout.chain, sprocket.strands = strands, sprocket.teeth = std::max(6, s.wheel.teeth);
+        const double wide = s.wheel.teeth > 0 ? geometry(sprocket).all : std::atof(value("Idler width").c_str());
+        out.error = standingAt(wheels[i], out.frame, wide, seen.empty() ? 0.0 : seen.front().middle, i == 0, 0.02 * size->pitch, s);
+        if (!out.error.empty()) return out;
+        seen.push_back(s);
+    }
+    out.error = orderRound(seen);
+    if (!out.error.empty()) return out;
+    for (const Seen& s : seen) out.layout.wheels.push_back(s.wheel), out.order.push_back(s.which);
     return out;
 }
 

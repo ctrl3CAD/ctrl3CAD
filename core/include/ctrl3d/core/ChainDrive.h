@@ -250,6 +250,7 @@ struct WheelForm {
     Loop slice;                // one tooth down to the axis, from the angle 0 to 360/teeth, all the width
     double width = 0.0;
     std::vector<Loop> turned;  // (radius, height): the first trims the teeth or is the body, the rest are added
+    double flange = 0.0;       // how thick the ones on both sides are; the hubs begin beyond them
     BodySizes body;
     Loop hole;                 // of the bore; without points: none
     Loop cone;                 // of the taper bush (radius, height), to cut out
