@@ -234,8 +234,8 @@ TEST_CASE("Machine elements as solids", "[machine][models]") {
         {"preloaded_bolt", {{"nut", "false"}, {"size", "M10"}}}, {"o_ring_groove", {}}, {"compression_spring", {{"coils", "4"}, {"free_length", "40"}, {"length_1", "30"}, {"length_2", "22"}}},
         {"disc_springs", {{"same_way", "2"}, {"packets", "3"}}}, {"pneumatic_cylinder", {{"stroke", "50"}}}, {"pneumatic_cylinder", {{"cylinder", "ISO 6432 - 25"}, {"stroke", "25"}, {"mounting", "front"}}},
         {"machine_fence", {{"length", "1800"}, {"depth", "1200"}, {"height", "1400"}, {"mesh", "100"}, {"back", "false"}}},
-        {"conveyor", {{"length", "1200"}, {"width", "200"}}}, {"conveyor", {{"kind", "rollers"}, {"length", "900"}, {"width", "200"}, {"roller_pitch", "150"}}},
-        {"conveyor", {{"kind", "chains"}, {"length", "1500"}, {"slope", "5"}}}};
+        {"conveyor_design", {{"length", "1200"}, {"width", "200"}}}, {"conveyor_design", {{"kind", "rollers"}, {"length", "900"}, {"width", "200"}, {"roller_pitch", "150"}}},
+        {"conveyor_design", {{"kind", "chains"}, {"length", "1500"}, {"slope", "5"}}}};
     for (const auto& [id, values] : all) {
         INFO(id);
         std::string error;
@@ -254,7 +254,7 @@ TEST_CASE("A conveyor takes its geared motor from the library", "[machine]") {
     s.motorDepth = 60, s.body = 120, s.bore = 25, s.shaft = 50, s.boreLength = 125, s.keyWidth = 8, s.keyOver = 28.3, s.circle = 106, s.thread = 8, s.threadDepth = 18, s.holeAngle = 90, s.collarLength = 2.5;
     motor.shape = s;
     motor.forms = {{"A", s}};
-    auto one = study("conveyor", {{"length", "1500"}, {"width", "300"}, {"shaft", "25"}, {"drum", "80"}});
+    auto one = study("conveyor_design", {{"length", "1500"}, {"width", "300"}, {"shaft", "25"}, {"drum", "80"}});
     CHECK(one->takesDrives());
     CHECK(worked(*one->report(), "Pull at the drive") != "");
     one->useDrives([motor] { return DriveCatalogue{{motor}, {}}; });

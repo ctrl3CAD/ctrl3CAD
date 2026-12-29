@@ -1047,7 +1047,7 @@ QWidget* MainWindow::buildRibbon() {
     machineAction("machine-spring", "spring", tr("Springs"), tr("Compression and disc springs, gas springs of a lid, shock absorbers"), "compression_spring");
     machineAction("machine-cylinder", "cylinder-air", tr("Pneumatics"), tr("Cylinders by force, buckling, time and air; grippers and suction cups"), "pneumatic_cylinder");
     machine->addSeparator();
-    machineAction("machine-conveyor", "conveyor", tr("Conveyor"), tr("Belt, roller and chain conveyors from length, width, load and speed, with a geared motor from the library"), "conveyor");
+    machineAction("machine-conveyor", "conveyor", tr("Conveyor"), tr("Belt, roller and chain conveyors from length, width, load and speed, with a geared motor from the library"), "conveyor_design");
     machineAction("machine-fence", "fence", tr("Machine Fence"), tr("Posts, mesh panels and doors round a machine, held against ISO 13857"), "machine_fence");
     machineAction("machine-distance", "safety-distance", tr("Safety Distance"), tr("How far a hazard has to be from a fence, a light curtain or a door (ISO 13857, ISO 13855)"), "safety_distance");
     machineAction("machine-tolerance", "tolerance-chain", tr("Tolerance Chain"), tr("The gap that is left when parts go together, worst case and statistical"), "tolerance_chain");

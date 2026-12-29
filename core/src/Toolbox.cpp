@@ -485,7 +485,8 @@ const std::vector<double>& pinDiameters() {
 
 const std::vector<double>& lengths() {
     static const std::vector<double> table = {4,  5,  6,  8,  10, 12, 16, 20,  25,  30,  35,  40, 45,
-                                              50, 55, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150};
+                                              50, 55, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150,
+                                              160, 180, 200, 220, 240, 260, 280, 300};
     return table;
 }
 
@@ -1246,9 +1247,9 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
             extrude(part, std::move(head), m->headHeight);
             turn(part, shank({{0.0, 0.0}}, m->d, length));
             // A bolt is threaded for twice its diameter and 6 mm more (12 mm
-            // more when longer than 125 mm); a screw up to the head.
+            // more over 125 mm, 25 mm over 200 mm); a screw up to the head.
             const double threaded = kind == ToolboxKind::HexBolt ? length
-                                                                 : 2.0 * m->d + (length > 125.0 ? 12.0 : 6.0);
+                                                                 : 2.0 * m->d + (length > 200.0 ? 25.0 : length > 125.0 ? 12.0 : 6.0);
             thread(part, m->d, m->pitch, -length, std::min(threaded, length - m->pitch), false);
             break;
         }

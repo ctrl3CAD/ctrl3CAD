@@ -52,7 +52,7 @@ struct Motor {
 
 class ConveyorStudy : public MachineStudy {
 public:
-    ConveyorStudy() : MachineStudy("conveyor", FIELD("Conveyor"),
+    ConveyorStudy() : MachineStudy("conveyor_design", FIELD("Conveyor"),
                                    "A whole conveyor from its length, width, load and speed: a belt on a slider bed, driven rollers with poly-V belts, or two strands of conveyor chain. Works out the pull, power, torque and speed at the drum, the belt or chain, the drum's bend, its shaft and bearings, chooses a right-angle geared motor with a hollow shaft from the library, and models it with frame, legs, drums, bearings, torque arm and screws, with a drawing.") {}
     int kind = 0;
     double length = 3000, width = 400, height = 800, slope = 0;
