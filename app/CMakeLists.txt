@@ -30,6 +30,7 @@ qt_add_executable(ctrl3d
   src/MainWindowCommissioning.cpp
   src/MainWindowGCode.cpp
   src/MainWindowGear.cpp
+  src/MainWindowDrive.cpp
   src/MainWindowJoint.cpp
   src/MainWindowBill.cpp
   src/MainWindowWeldment.cpp

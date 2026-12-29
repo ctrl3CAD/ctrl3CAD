@@ -1,5 +1,7 @@
 #include "ctrl3d/core/Document.h"
 
+#include "ctrl3d/core/ChainDrive.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -721,6 +723,14 @@ bool Document::setParams(FeatureId id, std::map<std::string, double> params) {
     Feature* feature = findMutable(id);
     if (feature == nullptr) {
         return false;
+    }
+    if (feature->type == FeatureType::Gear && chain::isWheel(params)) {
+        // What the part says of its wheel - the drawing's table - follows the numbers.
+        for (const auto& [key, value] : chain::wheelProperties(feature->params)) {
+            const auto it = m_properties.find(key);
+            if (it != m_properties.end() && it->second == value) m_properties.erase(it);
+        }
+        for (auto& [key, value] : chain::wheelProperties(params)) m_properties.emplace(key, value);
     }
     feature->params = std::move(params);
     m_modified = true;

@@ -268,6 +268,9 @@ struct Found {
     std::string error;
 };
 Found layoutOf(const std::vector<Standing>& wheels);
+// Wheels in any order put round counter-clockwise after the first, one inside the others' hull on the
+// outside. The reason in words when they cannot be.
+std::string putInOrder(std::vector<Wheel>& wheels);
 
 // The outline of a band between two offsets from a runner's path (outwards positive), as two loops of
 // straight lines and arcs: outer first, both counter-clockwise.
@@ -310,6 +313,7 @@ double pitchDiameter(const std::map<std::string, double>& params);  // 0: it has
 std::map<std::string, double> idlerParams(const Layout& layout, const Wheel& wheel);
 // What the part's own properties say about the wheel its parameters make: the drawing's table and more.
 std::map<std::string, std::string> wheelProperties(const std::map<std::string, double>& params);
+Document wheelPart(const std::map<std::string, double>& params, const std::string& material = "steel");
 // A loop's edges put into a sketch.
 void drawLoop(Sketch& sketch, const Loop& loop);
 

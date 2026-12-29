@@ -692,6 +692,8 @@ std::map<std::string, std::string> wheelProperties(const std::map<std::string, d
     return out;
 }
 
+Document wheelPart(const std::map<std::string, double>& params, const std::string& material) { return detail::wheelPart(wheelProperties(params)["Description"], material, params); }
+
 Document sprocketPart(const Sprocket& s, const std::string& material) { return wheelPart(designation(s), material, paramsOf(s)); }
 
 // ---- The drive --------------------------------------------------------------------------------
@@ -1595,6 +1597,20 @@ std::string orderRound(std::vector<Seen>& seen) {
 }
 
 }  // namespace detail
+
+std::string putInOrder(std::vector<Wheel>& wheels) {
+    if (wheels.size() < 3) return {};
+    std::vector<Seen> seen;
+    for (std::size_t i = 0; i < wheels.size(); ++i) {
+        Seen s;
+        s.wheel = wheels[i], s.wheel.outside = false, s.which = i;
+        seen.push_back(s);
+    }
+    const std::string why = orderRound(seen);
+    if (!why.empty()) return why;
+    for (std::size_t i = 0; i < seen.size(); ++i) wheels[i] = seen[i].wheel;
+    return {};
+}
 
 Found layoutOf(const std::vector<Standing>& wheels) {
     Found out;

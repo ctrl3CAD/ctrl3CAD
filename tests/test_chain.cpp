@@ -5,7 +5,10 @@
 #include <cmath>
 #include <filesystem>
 
+#include "ctrl3d/core/BeltDrive.h"
+#include "ctrl3d/core/CableCarrier.h"
 #include "ctrl3d/core/ChainDrive.h"
+#include "ctrl3d/core/LiftChain.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/GearShape.h"
 #include "ctrl3d/geom/Kernel.h"
@@ -331,4 +334,190 @@ TEST_CASE("A chain drive saved and read back", "[chain]") {
     REQUIRE(io::load((dir / "parts" / "Sprocket_08B-1_z15.ctrl3d").string(), part, error));
     CHECK(part.properties().at("Teeth") == "15");
     std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Timing and V-belts led round their pulleys", "[chain]") {
+    namespace bt = ctrl3d::core::belt;
+    for (const bt::Timing& t : bt::timings()) {
+        INFO(t.name);
+        CHECK(t.tooth + t.line < t.height);
+        CHECK(t.root < t.grooveWidth);
+        CHECK(t.tooth <= t.grooveDepth);
+        CHECK(t.grooveWidth < t.pitch);
+    }
+    bt::Layout l;
+    l.belt = "HTD 8M", l.width = 20.0;
+    Wheel a, b, roller;
+    a.teeth = 28, b.teeth = 56, b.x = 300.0, roller.diameter = 60.0, roller.x = 140.0, roller.y = 45.0, roller.outside = true;
+    l.wheels = {a, b, roller};
+    const bt::Fitted f = bt::fit(l);
+    REQUIRE(f.problems.empty());
+    CHECK(std::abs(std::remainder(f.length, 8.0)) < 1e-6);
+    CHECK(runnerLength(f.runner) == Approx(f.length).margin(1e-6));
+    CHECK(f.ratios[1] == Approx(0.5));
+    CHECK(f.ratios[2] < 0.0);
+    // A tooth on a pulley lies in a space, turned too.
+    const Built built = bt::build(f);
+    REQUIRE(built.error.empty());
+    Document set(DocumentType::Assembly, "belt");
+    REQUIRE(set.setAssembly(built.components, {}));
+    std::vector<Joint> joints = built.joints;
+    driveJoint(joints, joints.front().id, 77.0);
+    REQUIRE(set.setJoints(joints));
+    for (std::size_t w = 0; w < 2; ++w) {
+        const auto middle = at(set.components(), built.components[w].id, {0, 0, 0}), space = at(set.components(), built.components[w].id, {1, 0, 0});
+        int on = 0;
+        for (const auto& m : built.joints.front().runners.front().marks) {
+            const auto p = at(set.components(), m.component, {0, 0, 0});
+            const double dx = p[0] - middle[0], dy = p[1] - middle[1];
+            if (std::abs(std::hypot(dx, dy) - f.runner.wheels[w].radius) > 1e-6) continue;
+            CHECK(std::abs(std::remainder(std::atan2(dy, dx) - std::atan2(space[1] - middle[1], space[0] - middle[0]), 2.0 * kPi / f.layout.wheels[w].teeth)) < 1e-6);
+            ++on;
+        }
+        CHECK(on >= f.engaged[w] - 1);
+    }
+    // An open V-belt's length by the usual formula.
+    bt::Layout v;
+    v.belt = "SPA";
+    Wheel c, d;
+    c.diameter = 125.0, d.diameter = 280.0, d.x = 420.0;
+    v.wheels = {c, d}, v.length = 1500.0;
+    const bt::Fitted g = bt::fit(v);
+    REQUIRE(g.problems.empty());
+    const double x = g.layout.wheels[1].x;
+    CHECK(2.0 * x + kPi / 2.0 * 405.0 + 155.0 * 155.0 / (4.0 * x) == Approx(1500.0).margin(0.5));
+}
+
+TEST_CASE("Belt drives worked out", "[chain]") {
+    namespace bt = ctrl3d::core::belt;
+    bt::Drive d;
+    d.power = 1.5, d.family = "HTD";
+    const bt::Rating r = bt::rate(d);
+    CHECK(r.ok());
+    CHECK(r.use <= 1.0);
+    CHECK(r.pull == Approx(1500.0 / r.velocity));
+    d.power = 3.0;
+    CHECK(bt::rate(d).width * bt::rate(d).diameter1 >= r.width * r.diameter1);
+    d = {}, d.timing = false, d.power = 7.5, d.family = "narrow", d.hours = 20000.0;
+    const bt::Rating v = bt::rate(d);
+    CHECK(v.ok());
+    CHECK(v.life >= 20000.0);
+    CHECK(v.tight - v.slack == Approx(v.pull * d.application));
+    CHECK(v.ratio == Approx(2.0).margin(0.1));
+}
+
+TEST_CASE("Pulleys and belts as solids", "[chain]") {
+    namespace bt = ctrl3d::core::belt;
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) return;
+    std::vector<bt::Pulley> pulleys;
+    for (const bt::Timing& t : bt::timings()) {
+        bt::Pulley p;
+        p.belt = t.name, p.width = t.widths.front(), p.teeth = t.least + 8, p.body.hub = gear::Hub::None;
+        pulleys.push_back(p);
+    }
+    for (const bt::Vee& v : bt::vees()) {
+        bt::Pulley p;
+        p.belt = v.name, p.diameter = v.least * 1.5, p.belts = 2, p.body.bore = 20.0;
+        pulleys.push_back(p);
+    }
+    for (const bt::Pulley& p : pulleys) {
+        std::string error;
+        const geom::Shape shape = geom::wheelSolid(*kernel, wheelForm(bt::paramsOf(p)), &error);
+        INFO(bt::designation(p) << ": " << error);
+        REQUIRE_FALSE(shape.isNull());
+        CHECK(kernel->solids(shape) == 1);
+        CHECK(bt::pulleyOf(bt::paramsOf(p)) == p);
+    }
+}
+
+TEST_CASE("Conveyor chains, lifting chains", "[chain]") {
+    const Size* m56 = findSize("M56-F-100");
+    REQUIRE(m56);
+    CHECK(m56->roller == 42.0);
+    CHECK(findSize("M56-F-40") == nullptr);
+    CHECK(findSize("M57-P-100") == nullptr);
+    Sprocket s;
+    s.chain = "M56-P-100", s.teeth = 8;
+    CHECK(problem(s).empty());
+    CHECK(sprocketOf(paramsOf(s)) == s);
+    Conveyor c;
+    c.length = 10000.0, c.load = 100.0, c.friction = 0.1, c.carried = 0.0;
+    const ConveyorRating flat = rate(c);
+    CHECK(flat.ok());
+    CHECK(flat.pull == Approx(1.1 * 9.80665 * (100.0 + 4.0 * flat.mass) * 10.0 * 0.1).margin(0.1));
+    c.rise = 3000.0;
+    CHECK(rate(c).power > flat.power);
+    namespace lf = ctrl3d::core::lift;
+    CHECK(lf::findLeaf("BL644") == lf::findLeaf("LH1244"));
+    lf::Lift l;
+    l.load = 20000.0;
+    const lf::Rating r = lf::rate(l);
+    CHECK(r.ok());
+    CHECK(r.safety >= 5.0);
+    const Built built = lf::build(l);
+    REQUIRE(built.error.empty());
+    Document set(DocumentType::Assembly, "lift");
+    REQUIRE(set.setAssembly(built.components, {}));
+    std::vector<Joint> joints = built.joints;
+    const auto& marks = joints.front().runners.front().marks;
+    const double before = at(built.components, marks.back().component, {0, 0, 0})[1];
+    joints.front().value = 90.0;
+    REQUIRE(set.setJoints(joints));
+    const double after = at(set.components(), marks.back().component, {0, 0, 0})[1];
+    CHECK(before - after == Approx(90.0 * joints.front().runners.front().scale));
+}
+
+TEST_CASE("A cable carrier rolls with its axis", "[chain]") {
+    namespace cr = ctrl3d::core::carrier;
+    cr::Need n;
+    n.stroke = 1200.0, n.cables = {{12.0, 0.2, 3, 0.0}, {8.0, 0.1, 2, 0.0}};
+    const cr::Design d = cr::design(n);
+    REQUIRE(d.ok());
+    CHECK(d.radius >= 120.0);
+    CHECK(d.length >= 600.0 + kPi * d.radius);
+    for (const bool under : {false, true}) {
+        cr::Options o;
+        o.under = under;
+        const Built built = cr::build(n, o);
+        REQUIRE(built.error.empty());
+        Document set(DocumentType::Assembly, "carrier");
+        REQUIRE(set.setAssembly(built.components, {}));
+        for (const double value : {0.0, 333.0, 1200.0}) {
+            std::vector<Joint> joints = built.joints;
+            joints.front().value = value;
+            REQUIRE(set.setJoints(joints));
+            // The last link ends at the moving bracket, the first begins at the fixed one.
+            const auto& marks = joints.front().runners.front().marks;
+            const auto end = at(set.components(), marks.back().component, {cr::findSize(d.size)->pitch, 0, 0}), held = at(set.components(), built.components[1].id, {0, 0, 0});
+            CHECK(std::hypot(end[0] - held[0], end[1] - held[1], end[2] - held[2]) < 1e-6);
+            const auto begin = at(set.components(), marks.front().component, {0, 0, 0});
+            CHECK(std::hypot(begin[0], begin[1], begin[2]) < 1e-9);
+        }
+    }
+    // On a machine's own axis, along Z with up along X, not at its 0.
+    Component bed, table;
+    bed.id = 1, bed.name = "Bed", table.id = 2, table.name = "Table", table.placement = Transform::translation(5.0, 50.0, 200.0);
+    Joint axis = makeJoint(Joint::Type::Prismatic, bed, table, {0, 0, 0}, {0, 0, 1});
+    axis.id = 1, axis.name = "Z", axis.low = -100.0, axis.high = 1100.0;
+    Document machine(DocumentType::Assembly, "machine");
+    REQUIRE(machine.setAssembly({bed, table}, {}));
+    REQUIRE(machine.setJoints({axis}));
+    cr::Options o;
+    o.joint = machine.joints().front(), o.up = {1.0, 0.0, 0.0}, o.at = {5.0, 80.0, 200.0};
+    o.base.components = 2, o.base.joints = 1, o.base.others = machine.components();
+    const Built built = cr::build(n, o);
+    REQUIRE(built.error.empty());
+    auto components = machine.components();
+    auto joints = machine.joints();
+    merge(built, components, joints);
+    joints.front().value = 700.0;
+    REQUIRE(machine.setAssembly(components, {}));
+    REQUIRE(machine.setJoints(joints));
+    const auto held = at(machine.components(), built.components[1].id, {0, 0, 0});
+    CHECK(held[0] == Approx(5.0));
+    CHECK(held[1] == Approx(80.0));
+    CHECK(held[2] == Approx(900.0));
+    const auto end = at(machine.components(), machine.joints().front().runners.front().marks.back().component, {cr::findSize(d.size)->pitch, 0, 0});
+    CHECK(std::hypot(end[0] - held[0], end[1] - held[1], end[2] - held[2]) < 1e-6);
 }

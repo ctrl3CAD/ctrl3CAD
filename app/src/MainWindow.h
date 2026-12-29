@@ -206,6 +206,7 @@ private:
     void signalBus();  // the signal bus: the machine's signals to and from its PLC
     void virtualDrive();  // a virtual CiA 402 / PROFIdrive drive moving a joint
     void virtualCommissioning();
+    void driveDesigner(const QString& mode);  // chains, belts and cable carriers worked out and made
     void gearDesigner(const QString& mode);  // one gear, a pair or a planetary set worked out and made
     // The names of a gear body's choices, in the order of their numbers (core::gear).
     static QStringList gearDirections();

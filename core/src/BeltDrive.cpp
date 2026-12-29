@@ -523,7 +523,7 @@ Rating leastVee(const Drive& d, const Vee& v) {
                 continue;
             }
             // Small and light, not too many.
-            const double size = (r.diameter1 + r.diameter2) * ((belts - 1) * v.pitch + 2.0 * v.edge + 60.0) * (belts > 5 ? 1.5 : 1.0);
+            const double size = (r.diameter1 + r.diameter2) * ((belts - 1) * v.pitch + 2.0 * v.edge + 60.0) * (belts > 5 ? 1.5 : 1.0) * (1.0 + 4.0 * std::abs(r.ratio / ratio - 1.0));
             if (size < least) least = size, best = r;
             break;
         }
