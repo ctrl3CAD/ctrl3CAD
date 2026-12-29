@@ -468,6 +468,57 @@ TEST_CASE("Conveyor chains, lifting chains", "[chain]") {
     CHECK(before - after == Approx(90.0 * joints.front().runners.front().scale));
 }
 
+TEST_CASE("Gall chains lift over a sprocket", "[chain]") {
+    namespace lf = ctrl3d::core::lift;
+    REQUIRE(gallSizes().size() == 16);
+    for (const Size& each : gallSizes()) {
+        INFO(each.name);
+        CHECK(findSize(each.name) == &each);
+        // All plates between the shoulders and the ends of the pins, rather light than heavier than the table.
+        CHECK(each.inner + 2.0 * each.gall * each.innerThick * 1.02 < each.width[0]);
+        const double plates = each.gall * (each.pitch * each.plate + kPi / 4.0 * each.plate * each.plate - kPi / 2.0 * each.pin * each.pin) * each.innerThick;
+        const double pin = kPi / 4.0 * (each.roller * each.roller * each.inner + each.pin * each.pin * (each.width[0] - each.inner));
+        CHECK((plates + pin) * 7.85e-3 / each.pitch == Approx(each.mass[0]).epsilon(0.2));
+        Sprocket s;
+        s.chain = each.name, s.teeth = 12;
+        CHECK(problem(s).empty());
+        CHECK(sprocketOf(paramsOf(s)) == s);
+    }
+    CHECK(findSize("GK50") == findSize("GK-50"));
+    CHECK(findSize("GK-51") == nullptr);
+    CHECK(findSize("GK-50")->bearing(1) == Approx(324.0));  // DIN 8150: 3.24 cm2
+    Drive drive;
+    drive.chain = "GK-50";
+    CHECK_FALSE(rate(drive).ok());
+    lf::Lift l;
+    l.gall = true, l.load = 20000.0;
+    const lf::Rating r = lf::rate(l);
+    REQUIRE(r.ok());
+    CHECK(r.chain == "GK-45");
+    const Built built = lf::build(l);
+    REQUIRE(built.error.empty());
+    // Every pin on the sprocket lies in a tooth space.
+    const Joint& joint = built.joints.front();
+    const auto wheel = std::find_if(built.components.begin(), built.components.end(), [&](const Component& c) { return c.id == joint.moving; });
+    REQUIRE(wheel != built.components.end());
+    int seated = 0;
+    for (const auto& mark : joint.runners.front().marks) {
+        const auto link = std::find_if(built.components.begin(), built.components.end(), [&](const Component& c) { return c.id == mark.component; });
+        REQUIRE(link != built.components.end());
+        const Transform in = wheel->placement.inverse() * link->placement;
+        if (std::abs(std::hypot(in.m[3], in.m[7]) - r.sheave / 2.0) > 1e-6 || link->placement.m[7] < 0.0) continue;
+        ++seated;
+        CHECK(std::remainder(std::atan2(in.m[7], in.m[3]) * 180.0 / kPi, 360.0 / r.teeth) == Approx(0.0).margin(1e-6));
+    }
+    CHECK(seated >= r.teeth / 2 - 1);
+    // Round two sprockets it closes with an even number of links only.
+    Layout loop;
+    loop.chain = "GK-30", loop.wheels.resize(2), loop.wheels[0].teeth = 10, loop.wheels[1].teeth = 15, loop.wheels[1].x = 500.0;
+    CHECK(fit(loop).problems.empty());
+    loop.links = 47;
+    CHECK_FALSE(fit(loop).problems.empty());
+}
+
 TEST_CASE("A cable carrier rolls with its axis", "[chain]") {
     namespace cr = ctrl3d::core::carrier;
     cr::Need n;

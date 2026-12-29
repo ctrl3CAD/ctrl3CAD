@@ -151,7 +151,48 @@ std::vector<double> conveyorPitches(int force) {
 
 std::string conveyorName(int force, char rollers, double pitch) { return "M" + std::to_string(force) + "-" + rollers + "-" + number(pitch); }
 
+const std::vector<Size>& gallSizes() {
+    static const std::vector<Size> all = [] {
+        // Pitch, width between the plates, pin, its journals, height and thickness of a plate, plates in a link,
+        // length of the pins, breaking force kN, kg/m.
+        static const double rows[][10] = {
+            {15, 12, 5, 4, 12, 2, 2, 25, 5, 0.7},
+            {20, 15, 8, 6, 15, 2, 2, 28, 12.5, 1.1},
+            {25, 18, 10, 8, 18, 3, 2, 36, 25, 1.75},
+            {30, 20, 11, 9, 20, 3, 4, 51, 40, 3.1},
+            {35, 22, 12, 10, 26, 3, 4, 53, 60, 4.2},
+            {40, 25, 14, 12, 30, 3, 4, 58, 80, 5.0},
+            {45, 30, 17, 14, 35, 3, 4, 63, 100, 6.4},
+            {50, 35, 22, 18, 38, 4.5, 4, 90, 150, 10.9},
+            {55, 40, 24, 21, 40, 6, 4, 108, 200, 14.5},
+            {60, 45, 26, 23, 45, 6, 4, 114, 250, 17.2},
+            {70, 50, 32, 28, 55, 6, 6, 148, 375, 33.5},
+            {80, 60, 36, 32, 60, 6, 6, 159, 500, 38.2},
+            {90, 70, 40, 36, 70, 7, 6, 184, 750, 53},
+            {100, 80, 45, 40, 80, 7, 8, 224, 1000, 76.6},
+            {110, 90, 50, 45, 90, 7, 8, 236, 1250, 90},
+            {120, 100, 55, 50, 100, 8, 8, 262, 1500, 112},
+        };
+        std::vector<Size> out;
+        for (const auto& r : rows) {
+            Size s;
+            s.name = "GK-" + number(r[0]), s.pitch = r[0], s.inner = r[1], s.roller = r[2], s.pin = r[3], s.plate = r[4];
+            s.innerThick = s.outerThick = r[5], s.gall = static_cast<int>(r[6]), s.over = s.gall * r[5], s.transverse = r[7] * 1.2;
+            for (int i = 0; i < 3; ++i) s.width[i] = r[7] + i * s.transverse, s.strength[i] = r[8] * (i + 1), s.mass[i] = r[9] * (i + 1);
+            out.push_back(std::move(s));
+        }
+        return out;
+    }();
+    return all;
+}
+
 const Size* findSize(const std::string& name) {
+    if (!name.empty() && name[0] == 'G') {
+        const std::size_t digits = name.find_first_of("0123456789");
+        for (const Size& each : gallSizes())
+            if (digits != std::string::npos && each.name.substr(3) == name.substr(digits)) return &each;
+        return nullptr;
+    }
     if (!name.empty() && name[0] == 'M') {
         // Put together from the standard's row and the pitch, once.
         static std::map<std::string, Size> known;
@@ -188,7 +229,7 @@ const Size* findSize(const std::string& name) {
     return nullptr;
 }
 
-std::string designation(const Size& size, int strands) { return size.conveyor ? size.name : size.name + "-" + std::to_string(strandsOf(strands)); }
+std::string designation(const Size& size, int strands) { return size.conveyor || size.gall ? size.name : size.name + "-" + std::to_string(strandsOf(strands)); }
 
 const std::vector<TaperBush>& taperBushes() {
     static const std::vector<TaperBush> all = {
@@ -323,6 +364,7 @@ void bodyForm(WheelForm& form, const WheelBody& body, double room, double rim) {
 void sizeParams(std::map<std::string, double>& p, const Size* size) {
     p["pitch"] = size ? size->pitch : 0.0, p["american"] = size && size->american() ? 1.0 : 0.0;
     if (size && size->conveyor) p["conveyor"] = size->conveyor, p["rollers"] = static_cast<double>(std::string("BSPF").find(size->rollers));
+    if (size && size->gall) p["gall"] = 1.0;
 }
 
 void bodyParams(std::map<std::string, double>& p, const WheelBody& b) {
@@ -352,6 +394,7 @@ WheelBody bodyOf(const std::map<std::string, double>& p) {
 const Size* sizeOf(const std::map<std::string, double>& p) {
     const double pitch = valueOf(p, "pitch", 12.7);
     if (const int force = countOf(p, "conveyor"); force > 0) return findSize(conveyorName(force, "BSPF"[std::clamp(countOf(p, "rollers"), 0, 3)], pitch));
+    if (countOf(p, "gall") > 0) return findSize("GK-" + number(pitch));
     const bool american = valueOf(p, "american") != 0.0;
     for (const Size& each : sizes())
         if (std::abs(each.pitch - pitch) < 1e-6 && each.american() == american) return &each;
@@ -415,7 +458,7 @@ SprocketGeometry geometry(const Sprocket& s) {
         g.problems.push_back("There is no chain " + s.chain);
         return g;
     }
-    const int z = s.teeth, strands = strandsOf(s.strands);
+    const int z = s.teeth, strands = size->gall ? 1 : strandsOf(s.strands);
     if (z < 6 || z > 300) {
         g.problems.push_back("A sprocket has 6 to 300 teeth");
         return g;
@@ -426,6 +469,7 @@ SprocketGeometry geometry(const Sprocket& s) {
     g.tipHigh = g.pitchDiameter + 1.25 * p - d1;
     g.tipLow = g.pitchDiameter + p * (1.0 - 1.6 / z) - d1;
     if (size->conveyor) g.tipLow = g.pitchDiameter + 0.6 * d1, g.tipHigh = g.pitchDiameter + d1;
+    if (size->gall) g.tipLow = g.pitchDiameter + 0.5 * d1, g.tipHigh = g.pitchDiameter + 0.8 * d1;
     g.seatLow = 0.505 * d1, g.seatHigh = 0.505 * d1 + 0.069 * std::cbrt(d1);
     g.flankLow = 0.12 * d1 * (z + 2), g.flankHigh = 0.008 * d1 * (z * z + 180.0);
     if (g.flankLow > g.flankHigh) std::swap(g.flankLow, g.flankHigh);
@@ -436,8 +480,9 @@ SprocketGeometry geometry(const Sprocket& s) {
     g.tip = 2.0 * flankOf(g, z, std::round((g.tipLow + g.tipHigh) * 5.0) / 20.0).radius;
     g.tooth = (strands == 1 ? (p <= 12.7 ? 0.93 : 0.95) : (p <= 12.7 ? 0.91 : 0.93)) * size->inner;
     if (size->conveyor) g.tooth = 0.9 * size->inner - 1.0;
+    if (size->gall) g.tooth = 0.9 * size->inner;
     g.all = (strands - 1) * size->transverse + g.tooth;
-    const double fine = size->conveyor ? std::min(p, 4.0 * d1) : p;
+    const double fine = size->conveyor || size->gall ? std::min(p, 4.0 * d1) : p;
     g.relief = 0.13 * fine, g.side = fine;
     if (g.relief > g.tooth * 0.42) g.relief = g.tooth * 0.42;
     g.shroud = p / std::tan(half) - 1.04 * size->plate - 0.76;
@@ -484,10 +529,10 @@ std::vector<std::pair<std::string, std::string>> dataRows(const Sprocket& s) {
     const SprocketGeometry g = geometry(s);
     const Size* size = findSize(s.chain);
     if (size == nullptr || g.pitchDiameter <= 0.0) return {};
-    return {{size->conveyor ? "Chain ISO 1977" : "Chain ISO 606", designation(*size, s.strands)},
+    return {{std::string("Chain ") + size->standard(), designation(*size, s.strands)},
             {"Teeth z", std::to_string(s.teeth)},
             {"Pitch p", number(size->pitch)},
-            {"Roller diameter d1", number(size->roller)},
+            {size->gall ? "Pin diameter d1" : "Roller diameter d1", number(size->roller)},
             {"Pitch diameter d", number(g.pitchDiameter, 3)},
             {"Tip diameter da", number(g.tip, 2)},
             {"da between", number(g.tipLow, 2) + " and " + number(g.tipHigh, 2)},
@@ -679,7 +724,7 @@ std::map<std::string, std::string> wheelProperties(const std::map<std::string, d
         const Sprocket s = sprocketOf(p);
         out = tableProperties(dataRows(s), "sprocket", "Sprocket data");
         out["Description"] = designation(s);
-        out["Standard"] = size->conveyor ? "ISO 1977" : "ISO 606";
+        out["Standard"] = size->standard();
         out["Teeth"] = std::to_string(s.teeth);
     } else {
         const double diameter = valueOf(p, "diameter");
@@ -826,6 +871,12 @@ Rating rate(const Drive& d) {
             r.problems.push_back("There is no chain " + d.chain + " in ISO 606");
             return r;
         }
+        if (size->gall) {
+            Rating r;
+            r.chain = size->name;
+            r.problems.push_back("A Gall chain is for loads, slower than 0.3 m/s, not for driving: see the lifting chains");
+            return r;
+        }
         if (d.strands > 0) return rateOne(d, *size, strandsOf(d.strands));
         Rating last;
         for (int strands = 1; strands <= 3; ++strands) {
@@ -932,6 +983,11 @@ Fitted fit(const Layout& layout) {
             out.problems.push_back("Every wheel needs 6 to 300 teeth or a diameter");
             return out;
         }
+    if (size->gall && layout.links % 2) {
+        out.problems.push_back("A Gall chain closes only with an even number of links");
+        return out;
+    }
+    if (size->gall) out.layout.strands = 1;
     const double p = size->pitch;
     const std::size_t moved = layout.adjust >= 0 && layout.adjust < static_cast<int>(wheels.size()) ? static_cast<std::size_t>(layout.adjust) : wheels.size() - 1;
     const bool away = wheels.size() == 2 && layout.alongX == 1.0 && layout.alongY == 0.0;
@@ -1076,7 +1132,7 @@ Loop plateLoop(double pitch, double height, bool waisted) {
     return loop;
 }
 
-bool waisted(const Size& size) { return size.pitch > 9.0 && !size.conveyor; }
+bool waisted(const Size& size) { return size.pitch > 9.0 && !size.conveyor && !(size.gall && size.pitch >= 70.0); }
 
 void plates(Document& part, const Size& size, const std::vector<std::pair<double, double>>& at, double height, const char* name, double hole = 0.0) {
     for (const auto& [from, thick] : at) {
@@ -1097,6 +1153,28 @@ void rods(Document& part, const Size& size, double from, double length, double d
 }  // namespace
 
 namespace {
+
+// A link of a Gall chain: its plates stand beside the shoulders of the pins, in turn with those of the next
+// link; the outer ones hold the pins, washers on their ends.
+Document gallLink(const Size& size, const std::string& name, bool outer, bool connecting) {
+    Document part(DocumentType::Part, name);
+    const double step = size.innerThick * 1.02, half = size.inner / 2.0;
+    std::vector<std::pair<double, double>> where;
+    for (int i = outer ? 1 : 0; i < size.gall; i += 2) {
+        const double z = half + 0.02 * size.innerThick + i * step;
+        where.push_back({z, size.innerThick}), where.push_back({-z - size.innerThick, size.innerThick});
+    }
+    plates(part, size, where, size.plate, "Plate", outer ? 0.0 : size.pin * 1.04);
+    if (outer) {
+        const double reach = size.width[0] / 2.0, end = half + 0.02 * size.innerThick + size.gall * step, washer = std::min(2.0, (reach - end) * 0.5);
+        rods(part, size, -reach, 2.0 * reach, size.pin, "Journals");
+        rods(part, size, -half, size.inner, size.roller, "Pins");
+        rods(part, size, end, washer, size.pin * (connecting ? 1.9 : 1.6), "Washers");
+        rods(part, size, -end - washer, washer, size.pin * (connecting ? 1.9 : 1.6), "Washers");
+    }
+    finish(part, "steel", {{"Description", name}, {"Standard", size.standard()}});
+    return part;
+}
 
 // K attachments: the plates bent over on both sides, their holes over the link's middle.
 void attachments(Document& part, const Size& size, double face, int kind) {
@@ -1122,6 +1200,7 @@ void attachments(Document& part, const Size& size, double face, int kind) {
 
 Document innerLink(const Size& size, int strands, int attachment) {
     strands = strandsOf(strands);
+    if (size.gall) return gallLink(size, "Inner link " + size.name, false, false);
     Document part(DocumentType::Part, "Inner link " + designation(size, strands));
     for (int i = 0; i < strands; ++i) {
         const double z = (i - (strands - 1) / 2.0) * size.transverse, half = size.inner / 2.0;
@@ -1133,13 +1212,14 @@ Document innerLink(const Size& size, int strands, int attachment) {
         rods(part, size, -size.inner / 2.0, size.flangeThick, size.flange, "Flanges", size.pin * 1.04);
     }
     if (size.conveyor && attachment > 0) attachments(part, size, size.inner / 2.0, attachment);
-    finish(part, "steel", {{"Description", "Inner link " + designation(size, strands)}, {"Standard", size.conveyor ? "ISO 1977" : "ISO 606"}});
+    finish(part, "steel", {{"Description", "Inner link " + designation(size, strands)}, {"Standard", size.standard()}});
     return part;
 }
 
 Document outerLink(const Size& size, int strands, bool connecting, int attachment) {
     strands = strandsOf(strands);
     const std::string name = (connecting ? "Connecting link " : "Outer link ") + designation(size, strands);
+    if (size.gall) return gallLink(size, name, true, connecting);
     Document part(DocumentType::Part, name);
     const double all = size.width[strands - 1], gap = std::max(0.05, (size.over - size.inner - 2.0 * size.innerThick) / 2.0 + 0.1);
     const double at = size.inner / 2.0 + size.innerThick + gap, low = -(strands - 1) / 2.0 * size.transverse, high = -low;
@@ -1163,7 +1243,7 @@ Document outerLink(const Size& size, int strands, bool connecting, int attachmen
         drawLoop(clip, plateLoop(size.pitch, size.pin * 1.9, false));
         made(part, FeatureType::Extrude, std::move(clip), {{"depth", std::max(0.4, size.outerThick * 0.6)}}, "Spring clip");
     }
-    finish(part, "steel", {{"Description", name}, {"Standard", size.conveyor ? "ISO 1977" : "ISO 606"}});
+    finish(part, "steel", {{"Description", name}, {"Standard", size.standard()}});
     return part;
 }
 
@@ -1202,7 +1282,7 @@ Document crankedLink(const Size& size, int strands) {
     Sketch pin = on(-all / 2.0);
     pin.circles.push_back({{p, 0.0}, size.pin / 2.0});
     made(part, FeatureType::Extrude, std::move(pin), {{"depth", all}}, "Pin");
-    finish(part, "steel", {{"Description", name}, {"Standard", size.conveyor ? "ISO 1977" : "ISO 606"}});
+    finish(part, "steel", {{"Description", name}, {"Standard", size.standard()}});
     return part;
 }
 

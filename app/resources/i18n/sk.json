@@ -5952,7 +5952,6 @@
  "Timing belt": "Ozubený remeň",
  "V-belt": "Klinový remeň",
  "Conveyor chain (ISO 1977)": "Dopravníková reťaz (ISO 1977)",
- "Lifting chain (ISO 4347)": "Zdvíhacia reťaz (ISO 4347)",
  "Cable carrier": "Energetická reťaz",
  "Automatic": "Automaticky",
  "The shaft's diameter; with a taper bush the shaft in the bush. 0: no hole.": "Priemer hriadeľa; pri upínacom puzdre hriadeľ v puzdre. 0: bez diery.",
@@ -6019,7 +6018,6 @@
  "Sheave diameter:": "Priemer kladky:",
  "Hangs on the left:": "Visí vľavo:",
  "Hangs on the right:": "Visí vpravo:",
- "Sheave": "Kladka",
  "The moving end below the fixed one": "Pohyblivý koniec pod pevným",
  "Cable Ø": "Kábel Ø",
  "Inner width:": "Vnútorná šírka:",
@@ -6102,5 +6100,11 @@
  " kg": " kg",
  "kg": "kg",
  "%1 × %2": "%1 × %2",
- " kN": " kN"
+ " kN": " kN",
+ "Lifting chain (ISO 4347, DIN 8150)": "Zdvíhacia reťaz (ISO 4347, DIN 8150)",
+ "Gall chain (GK)": "Gallova reťaz (GK)",
+ "Sheave or Sprocket": "Kladka alebo reťazové koleso",
+ "Gall chain %1, %2 links": "Gallova reťaz %1, %2 článkov",
+ "Plates in a link": "Lamely v článku",
+ "Pitch diameter": "Rozstupový priemer"
 }

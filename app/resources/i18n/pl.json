@@ -5952,7 +5952,6 @@
  "Timing belt": "Pas zębaty",
  "V-belt": "Pas klinowy",
  "Conveyor chain (ISO 1977)": "Łańcuch transportowy (ISO 1977)",
- "Lifting chain (ISO 4347)": "Łańcuch podnośnikowy (ISO 4347)",
  "Cable carrier": "Prowadnik kabli",
  "Automatic": "Automatycznie",
  "The shaft's diameter; with a taper bush the shaft in the bush. 0: no hole.": "Średnica wału; z tuleją stożkową wał w tulei. 0: bez otworu.",
@@ -6019,7 +6018,6 @@
  "Sheave diameter:": "Średnica krążka:",
  "Hangs on the left:": "Zwisa po lewej:",
  "Hangs on the right:": "Zwisa po prawej:",
- "Sheave": "Krążek",
  "The moving end below the fixed one": "Koniec ruchomy pod stałym",
  "Cable Ø": "Kabel Ø",
  "Inner width:": "Szerokość wewnętrzna:",
@@ -6102,5 +6100,11 @@
  " kg": " kg",
  "kg": "kg",
  "%1 × %2": "%1 × %2",
- " kN": " kN"
+ " kN": " kN",
+ "Lifting chain (ISO 4347, DIN 8150)": "Łańcuch podnośnikowy (ISO 4347, DIN 8150)",
+ "Gall chain (GK)": "Łańcuch Galla (GK)",
+ "Sheave or Sprocket": "Krążek lub koło łańcuchowe",
+ "Gall chain %1, %2 links": "Łańcuch Galla %1, %2 ogniw",
+ "Plates in a link": "Płytki w ogniwie",
+ "Pitch diameter": "Średnica podziałowa"
 }

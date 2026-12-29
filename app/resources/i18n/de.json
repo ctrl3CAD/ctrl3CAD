@@ -5952,7 +5952,6 @@
  "Timing belt": "Zahnriemen",
  "V-belt": "Keilriemen",
  "Conveyor chain (ISO 1977)": "Förderkette (ISO 1977)",
- "Lifting chain (ISO 4347)": "Hubkette (ISO 4347)",
  "Cable carrier": "Energiekette",
  "Automatic": "Automatisch",
  "The shaft's diameter; with a taper bush the shaft in the bush. 0: no hole.": "Der Wellendurchmesser; mit Spannbuchse die Welle in der Buchse. 0: keine Bohrung.",
@@ -6019,7 +6018,6 @@
  "Sheave diameter:": "Rollendurchmesser:",
  "Hangs on the left:": "Hängt links:",
  "Hangs on the right:": "Hängt rechts:",
- "Sheave": "Umlenkrolle",
  "The moving end below the fixed one": "Das bewegte Ende unter dem festen",
  "Cable Ø": "Leitung Ø",
  "Inner width:": "Innenbreite:",
@@ -6102,5 +6100,11 @@
  " kg": " kg",
  "kg": "kg",
  "%1 × %2": "%1 × %2",
- " kN": " kN"
+ " kN": " kN",
+ "Lifting chain (ISO 4347, DIN 8150)": "Hubkette (ISO 4347, DIN 8150)",
+ "Gall chain (GK)": "Gallkette (GK)",
+ "Sheave or Sprocket": "Umlenkrolle oder Kettenrad",
+ "Gall chain %1, %2 links": "Gallkette %1, %2 Glieder",
+ "Plates in a link": "Laschen je Glied",
+ "Pitch diameter": "Teilkreisdurchmesser"
 }

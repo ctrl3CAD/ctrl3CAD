@@ -5952,7 +5952,6 @@
  "Timing belt": "Courroie crantée",
  "V-belt": "Courroie trapézoïdale",
  "Conveyor chain (ISO 1977)": "Chaîne de manutention (ISO 1977)",
- "Lifting chain (ISO 4347)": "Chaîne de levage (ISO 4347)",
  "Cable carrier": "Chaîne porte-câbles",
  "Automatic": "Automatique",
  "The shaft's diameter; with a taper bush the shaft in the bush. 0: no hole.": "Le diamètre de l'arbre ; avec un moyeu amovible, l'arbre dans le moyeu. 0 : pas d'alésage.",
@@ -6019,7 +6018,6 @@
  "Sheave diameter:": "Diamètre de la poulie :",
  "Hangs on the left:": "Pend à gauche :",
  "Hangs on the right:": "Pend à droite :",
- "Sheave": "Poulie",
  "The moving end below the fixed one": "L'extrémité mobile sous la fixe",
  "Cable Ø": "Câble Ø",
  "Inner width:": "Largeur intérieure :",
@@ -6102,5 +6100,11 @@
  " kg": " kg",
  "kg": "kg",
  "%1 × %2": "%1 × %2",
- " kN": " kN"
+ " kN": " kN",
+ "Lifting chain (ISO 4347, DIN 8150)": "Chaîne de levage (ISO 4347, DIN 8150)",
+ "Gall chain (GK)": "Chaîne Galle (GK)",
+ "Sheave or Sprocket": "Poulie ou pignon",
+ "Gall chain %1, %2 links": "Chaîne Galle %1, %2 maillons",
+ "Plates in a link": "Plaques par maillon",
+ "Pitch diameter": "Diamètre primitif"
 }

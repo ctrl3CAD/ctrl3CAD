@@ -80,7 +80,7 @@ Over MCP: `library` lists, installs and removes packages from a folder with the 
 | Timing belt | T, AT, HTD, GT and the inch sizes | teeth in mesh, power for the width, tension at rest, load on the shafts |
 | V-belt | SPZ to SPC (DIN 7753), Z to E (DIN 2215) | number of belts, life, tension at rest |
 | Conveyor chain | ISO 1977, 20 to 900 kN, rollers B, S, P, F, attachments K1 and K2 | pull, safety, torque and power at the shaft |
-| Lifting chain | ISO 4347, LH and LL, over a sheave | safety against breaking |
+| Lifting chain | leaf chains ISO 4347, LH and LL, over a sheave; Gall chains DIN 8150, GK-15 to GK-120, over a sprocket | safety against breaking |
 | Cable carrier | C10 to C80 | size by the cables, links by the stroke, the room it takes, the free span |
 
 - **Wheels.** Sprockets have the tooth form of ISO 606. Pulleys and sprockets take a hub, a bore H7 with a keyway, a taper bush, a set screw and lightening holes. Each one is a part whose teeth and sizes can be changed in its properties; its drawing comes with a section, the dimensions and a data table, and its outline as DXF.
@@ -90,7 +90,7 @@ Over MCP: `library` lists, installs and removes packages from a folder with the 
 
 Over MCP: `chain`, `belt`, `lift_chain`, `cable_carrier`.
 
-**Check with the maker before ordering.** The power of roller chains follows the usual formulas and agrees with published tables. Values of timing belts are fitted to makers' tables or estimated, the life of V-belts is scaled for the narrow sizes, conveyor chains are partly from the 1971 standard, and the free spans of cable carriers are for guidance. Gall chains (DIN 8150) are not there yet.
+**Check with the maker before ordering.** The power of roller chains follows the usual formulas and agrees with published tables. Values of timing belts are fitted to makers' tables or estimated, the life of V-belts is scaled for the narrow sizes, conveyor chains are partly from the 1971 standard, and the free spans of cable carriers are for guidance. The sizes of Gall chains are compared across three makers' catalogues. For their sprockets we have no standard at hand: they take the seat of ISO 606 for the pin, with low teeth.
 
 ## Where the sizes come from
 

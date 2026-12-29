@@ -64,7 +64,41 @@ double Leaf::mass() const {
     return ((outer + inner) / 2.0 * plate + kPi / 4.0 * pin * pin * width()) * 7.85e-6 * 1000.0 / pitch;
 }
 
+namespace {
+
+int linksOf(const Lift& l, double pitch, double radius) { return 2 * static_cast<int>(std::lround((l.left + l.right + kPi * radius) / pitch / 2.0)) + 1; }
+
+Rating rateGall(const Lift& l, const chain::Size& chain) {
+    Rating out;
+    out.chain = chain.name, out.mass = chain.mass[0], out.teeth = l.teeth > 0 ? l.teeth : 12;
+    if (out.teeth < 6 || out.teeth > 300) {
+        out.problems.push_back("A sprocket has 6 to 300 teeth");
+        return out;
+    }
+    out.sheave = chain.pitch / std::sin(kPi / out.teeth);
+    out.safety = l.load > 0.0 ? chain.strength[0] * 1000.0 / l.load : 1e6;
+    out.pressure = l.load / chain.bearing(1);
+    out.links = linksOf(l, chain.pitch, out.sheave / 2.0);
+    out.travel = std::max(0.0, std::min(l.left, l.right) - chain.pitch);
+    if (out.safety < l.safety) out.problems.push_back("The chain breaks at " + number(out.safety, 1) + " times the load, " + number(l.safety, 1) + " times is asked for");
+    out.warnings.push_back("Gall chains run no faster than 0.3 m/s: their plates turn on small journals");
+    return out;
+}
+
+}  // namespace
+
+chain::Sprocket sprocketOf(const Lift& l, const Rating& r) {
+    chain::Sprocket s;
+    s.chain = r.chain, s.teeth = r.teeth, s.body = l.body;
+    return s;
+}
+
 Rating rate(const Lift& l) {
+    if (const chain::Size* size = chain::findSize(l.chain); size && size->gall) return rateGall(l, *size);
+    if (l.gall && l.chain.empty()) {
+        for (const chain::Size& each : chain::gallSizes())
+            if (const Rating one = rateGall(l, each); one.ok() || &each == &chain::gallSizes().back()) return one;
+    }
     Rating r;
     const auto with = [&](const Leaf& chain) {
         Rating out;
@@ -73,7 +107,7 @@ Rating rate(const Lift& l) {
         out.safety = l.load > 0.0 ? chain.strength * 1000.0 / l.load : 1e6;
         out.pressure = l.load / (chain.pin * std::min(chain.outer, chain.inner) * chain.thick);
         const double radius = (out.sheave + chain.height) / 2.0;
-        out.links = 2 * static_cast<int>(std::lround((l.left + l.right + kPi * radius) / chain.pitch / 2.0)) + 1;
+        out.links = linksOf(l, chain.pitch, radius);
         out.travel = std::max(0.0, std::min(l.left, l.right) - chain.pitch);
         if (out.safety < l.safety) out.problems.push_back("The chain breaks at " + number(out.safety, 1) + " times the load, " + number(l.safety, 1) + " times is asked for");
         if (out.sheave < 5.0 * chain.pitch - 0.01) out.warnings.push_back("The sheave is smaller than five pitches, " + number(5.0 * chain.pitch, 0) + " mm: the chain wears fast");
@@ -154,30 +188,37 @@ chain::Built build(const Lift& l, const chain::BuildOptions& o) {
     chain::Built out;
     const Rating r = rate(l);
     const Leaf* c = findLeaf(r.chain);
-    if (c == nullptr) {
+    const chain::Size* gall = chain::findSize(r.chain);
+    if ((c == nullptr && (gall == nullptr || !gall->gall)) || r.sheave <= 0.0) {
         out.error = r.problems.empty() ? "There is no chain" : r.problems.front();
         return out;
     }
-    const double radius = (r.sheave + c->height) / 2.0;
+    const double radius = c ? (r.sheave + c->height) / 2.0 : r.sheave / 2.0, pitch = c ? c->pitch : gall->pitch;
     Making m;
     // Round the sheave on top and one below that is not there: the chain never comes to it.
     const double below = (l.left + l.right) * 1.5 + 4.0 * radius;
-    m.runner.pitch = c->pitch;
+    m.runner.pitch = pitch;
     m.runner.wheels = {{0.0, 0.0, radius, false}, {0.0, -below, radius, false}};
-    m.runner.name = "Leaf chain " + c->name;
-    // Its pins go round without teeth: along the path the sheave's own edge moves with them.
-    const double along = c->pitch / (2.0 * std::asin(std::min(1.0, c->pitch / (2.0 * radius))));
+    m.runner.name = (c ? "Leaf chain " : "Gall chain ") + r.chain;
+    // Along the path the wheel's own edge moves with the pins.
+    const double along = pitch / (2.0 * std::asin(std::min(1.0, pitch / (2.0 * radius))));
     m.runner.scale = along * kPi / 180.0;
     Making::Wheel sheave;
-    sheave.name = "Sheave", sheave.params = sheaveParams(*c, r.sheave, l.body), sheave.ratio = 1.0;
+    sheave.name = c ? "Sheave" : "Sprocket", sheave.params = c ? sheaveParams(*c, r.sheave, l.body) : chain::paramsOf(sprocketOf(l, r)), sheave.ratio = 1.0;
     const chain::WheelForm form = chain::wheelForm(sheave.params);
+    if (!form.error.empty()) {
+        out.error = form.error;
+        return out;
+    }
     m.runner.frame = Transform::translation(0.0, 0.0, form.width / 2.0);
-    m.wheels = {sheave};
-    m.kinds = {innerLink(*c), outerLink(*c)}, m.colors = {0xFF555B63, 0xFF8B929B};
+    m.kinds = c ? std::vector<Document>{innerLink(*c), outerLink(*c)} : std::vector<Document>{chain::innerLink(*gall, 1), chain::outerLink(*gall, 1)}, m.colors = {0xFF555B63, 0xFF8B929B};
     // Up on the right, over, down on the left: the path begins at the lower wheel's side.
     const std::vector<RunnerPiece> pieces = runnerPieces(m.runner);
     const double top = pieces[0].length, begin = top - l.right;
-    for (int i = 0; i < r.links; ++i) m.pieces.push_back({i % 2 ? 0 : 1, (i % 2 ? "Inner link " : "Outer link ") + std::to_string(i / 2 + 1), begin + i * c->pitch});
+    // A tooth space under the first pin on the sprocket.
+    if (!c) sheave.turn = std::remainder((pieces[0].from + (begin + std::ceil((top - begin) / pitch - 1e-9) * pitch - top) / along) * 180.0 / kPi, 360.0 / r.teeth);
+    m.wheels = {sheave};
+    for (int i = 0; i < r.links; ++i) m.pieces.push_back({i % 2 ? 0 : 1, (i % 2 ? "Inner link " : "Outer link ") + std::to_string(i / 2 + 1), begin + i * pitch});
     m.low = -r.travel / m.runner.scale, m.high = r.travel / m.runner.scale;
     return assemble(m, o);
 }

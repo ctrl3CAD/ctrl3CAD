@@ -183,7 +183,7 @@ void MainWindow::driveDesigner(const QString& mode) {
     auto* left = new QVBoxLayout;
     top->addLayout(left, 0);
     auto* modes = new QComboBox(&dialog);
-    modes->addItems({tr("Roller chain (ISO 606)"), tr("Timing belt"), tr("V-belt"), tr("Conveyor chain (ISO 1977)"), tr("Lifting chain (ISO 4347)"), tr("Cable carrier")});
+    modes->addItems({tr("Roller chain (ISO 606)"), tr("Timing belt"), tr("V-belt"), tr("Conveyor chain (ISO 1977)"), tr("Lifting chain (ISO 4347, DIN 8150)"), tr("Cable carrier")});
     left->addWidget(modes);
     auto* stack = new QStackedWidget(&dialog);
     left->addWidget(stack, 1);
@@ -362,12 +362,22 @@ void MainWindow::driveDesigner(const QString& mode) {
     const auto [liftTabs, liftForm] = pageOf();
     auto *lLoad = spin(1.0, 1e7, 10000.0, 0, tr(" N")), *lSafety = spin(1.0, 50.0, 5.0, 1), *lSheave = spin(0.0, 5000.0, 0.0, 1, mm, tr("Five pitches")), *lLeft = spin(10.0, 50000.0, 400.0, 0, mm), *lRight = spin(10.0, 50000.0, 800.0, 0, mm);
     auto *lSeries = new QComboBox, *lChain = new QComboBox;
-    lSeries->addItems({tr("Heavy (LH)"), tr("Light (LL)")});
-    lChain->addItem(choose);
-    for (const lf::Leaf& l : lf::leaves()) lChain->addItem(QString::fromStdString(l.name));
-    liftForm->addRow(tr("Load on one chain:"), lLoad), liftForm->addRow(tr("Safety against breaking:"), lSafety), liftForm->addRow(tr("Series:"), lSeries), liftForm->addRow(tr("Chain:"), lChain), liftForm->addRow(tr("Sheave diameter:"), lSheave);
+    auto* lTeeth = count(0, 300, 0, tr("Automatic"));
+    lSeries->addItems({tr("Heavy (LH)"), tr("Light (LL)"), tr("Gall chain (GK)")});
+    const auto liftChains = [=] {
+        const QSignalBlocker quiet(lChain);
+        const int series = lSeries->currentIndex();
+        lChain->clear(), lChain->addItem(choose);
+        for (const lf::Leaf& l : lf::leaves())
+            if (series < 2 && l.light == (series == 1)) lChain->addItem(QString::fromStdString(l.name));
+        for (const ch::Size& s : ch::gallSizes())
+            if (series == 2) lChain->addItem(QString::fromStdString(s.name));
+        lSheave->setEnabled(series < 2), lTeeth->setEnabled(series == 2);
+    };
+    liftChains();
+    liftForm->addRow(tr("Load on one chain:"), lLoad), liftForm->addRow(tr("Safety against breaking:"), lSafety), liftForm->addRow(tr("Series:"), lSeries), liftForm->addRow(tr("Chain:"), lChain), liftForm->addRow(tr("Sheave diameter:"), lSheave), liftForm->addRow(tr("Teeth z:"), lTeeth);
     liftForm->addRow(tr("Hangs on the left:"), lLeft), liftForm->addRow(tr("Hangs on the right:"), lRight);
-    const BodyFields lBody = bodyPage(liftTabs, tr("Sheave"), 40.0);
+    const BodyFields lBody = bodyPage(liftTabs, tr("Sheave or Sprocket"), 40.0);
 
     // ---- Cable carrier
     const auto [carrierTabs, carrierForm] = pageOf();
@@ -591,26 +601,38 @@ void MainWindow::driveDesigner(const QString& mode) {
     const auto liftPage = [&] {
         Shown s;
         lf::Lift l;
-        l.load = lLoad->value(), l.safety = lSafety->value(), l.light = lSeries->currentIndex() == 1, l.sheave = lSheave->value(), l.left = lLeft->value(), l.right = lRight->value(), l.body = lBody.body();
+        l.load = lLoad->value(), l.safety = lSafety->value(), l.light = lSeries->currentIndex() == 1, l.gall = lSeries->currentIndex() == 2, l.teeth = lTeeth->value(), l.sheave = lSheave->value(), l.left = lLeft->value(), l.right = lRight->value(), l.body = lBody.body();
         if (lChain->currentIndex() > 0) l.chain = lChain->currentText().toStdString();
         const lf::Rating r = lf::rate(l);
         s.problems = r.problems, s.warnings = r.warnings;
         const lf::Leaf* c = lf::findLeaf(r.chain);
-        if (!c) return s;
+        const ch::Size* gall = ch::findSize(r.chain);
+        if (r.sheave <= 0.0 || (!c && (!gall || !gall->gall))) return s;
+        const double plate = c ? c->height : gall->plate;
+        if (!c) {
+            const ch::Sprocket wheel = lf::sprocketOf(l, r);
+            if (const std::string why = ch::problem(wheel); !why.empty()) s.problems.push_back(why);
+            s.wheels = {ch::paramsOf(wheel)};
+            s.title = tr("Gall chain %1, %2 links").arg(QString::fromStdString(r.chain)).arg(r.links);
+            s.html = tableOf({{tr("Breaking force"), fixed(gall->strength[0], 1) + tr(" kN")}, {tr("Safety against breaking"), fixed(r.safety, 1)}, {tr("Plates in a link"), QString::number(gall->gall)}, {tr("Pressure in the joints"), fixed(r.pressure, 1) + QStringLiteral(" N/mm²")}, {tr("Teeth"), QString::number(r.teeth)}, {tr("Pitch diameter"), fixed(r.sheave, 1) + mm},
+                              {tr("Lifts"), fixed(r.travel, 0) + mm}, {tr("Mass of the chain"), fixed(r.mass, 2) + tr(" kg/m")}});
+        } else {
         s.title = tr("Leaf chain %1, %2 links").arg(QString::fromStdString(r.chain)).arg(r.links);
         s.html = tableOf({{tr("Breaking force"), fixed(c->strength, 1) + tr(" kN")}, {tr("Safety against breaking"), fixed(r.safety, 1)}, {tr("Lacing"), QStringLiteral("%1 × %2").arg(c->outer).arg(c->inner)}, {tr("Pressure in the joints"), fixed(r.pressure, 1) + QStringLiteral(" N/mm²")}, {tr("Sheave diameter"), fixed(r.sheave, 0) + mm},
                           {tr("Lifts"), fixed(r.travel, 0) + mm}, {tr("Mass of the chain"), fixed(r.mass, 2) + tr(" kg/m")}});
-        const double radius = (r.sheave + c->height) / 2.0;
+        }
+        const double radius = c ? (r.sheave + plate) / 2.0 : r.sheave / 2.0;
         s.picture.wheels.setFillRule(Qt::OddEvenFill);
-        trace(s.picture.wheels, ringOf(r.sheave / 2.0));
-        const double h = c->height / 2.0;
-        s.picture.band.addRect(QRectF(-radius - h, 0.0, 2.0 * h, l.left)), s.picture.band.addRect(QRectF(radius - h, 0.0, 2.0 * h, l.right));
-        QPainterPath over;
-        over.setFillRule(Qt::OddEvenFill);
-        over.addEllipse(QPointF(0, 0), radius + h, radius + h), over.addEllipse(QPointF(0, 0), radius - h, radius - h);
-        QPainterPath half;
-        half.addRect(QRectF(-radius - h, -radius - h, 2.0 * (radius + h), radius + h));
-        s.picture.band = s.picture.band.united(over.intersected(half));
+        trace(s.picture.wheels, c ? ringOf(r.sheave / 2.0) : ch::toothLoop(lf::sprocketOf(l, r)));
+        const double h = plate / 2.0;
+        // Down, over the wheel and down again, as one outline.
+        const double far = radius + h, near = std::max(0.0, radius - h);
+        QPainterPath& band = s.picture.band;
+        band.moveTo(-far, l.left), band.lineTo(-far, 0.0);
+        band.arcTo(QRectF(-far, -far, 2.0 * far, 2.0 * far), 180.0, -180.0);
+        band.lineTo(far, l.right), band.lineTo(near, l.right), band.lineTo(near, 0.0);
+        band.arcTo(QRectF(-near, -near, 2.0 * near, 2.0 * near), 0.0, 180.0);
+        band.lineTo(-near, l.left), band.closeSubpath();
         s.build = [l](ch::BuildOptions o) { return lf::build(l, o); };
         return s;
     };
@@ -691,7 +713,7 @@ void MainWindow::driveDesigner(const QString& mode) {
         const bool own = m == 5 && rAxis->currentData().toULongLong() != 0;
         makeAssembly->setEnabled(shown.build && !own), insert->setEnabled(shown.build && isAssembly());
         around->setVisible(m <= 3 && isAssembly()), around->setEnabled(selected.size() >= 2);
-        single->setVisible(m <= 3), single->setEnabled(!shown.wheels.empty());
+        single->setVisible(m <= 4), single->setEnabled(!shown.wheels.empty());
         moving->setVisible(m <= 1 || m == 3);
         rStroke->setEnabled(!own), rUp->setEnabled(own);
         for (auto* s : rAt) s->setEnabled(own);
@@ -705,6 +727,7 @@ void MainWindow::driveDesigner(const QString& mode) {
         box->setCurrentIndex(std::max(0, box->findText(name)));
         results->setCurrentIndex(0);
     });
+    connect(lSeries, &QComboBox::currentIndexChanged, &dialog, liftChains);
     connect(rSize, &QComboBox::currentIndexChanged, &dialog, fillSize);
     connect(rAxis, &QComboBox::currentIndexChanged, &dialog, [&] {
         // The moving end starts from where the axis's part has its origin.
@@ -826,7 +849,7 @@ void MainWindow::driveDesigner(const QString& mode) {
                 drawingOf = part(i), drawn = shown.wheels[i];
                 if (!drawingOf.isEmpty()) dialog.accept();
             });
-            if (modes->currentIndex() == 0 || modes->currentIndex() == 3)
+            if (modes->currentIndex() == 0 || modes->currentIndex() >= 3)
                 menu.addAction(tr("%1: Export DXF...").arg(name), &dialog, [&, i, name] {
                     const QString path = QFileDialog::getSaveFileName(&dialog, tr("Export DXF"), name + QStringLiteral(".dxf"), tr("DXF (*.dxf)"));
                     std::string error;

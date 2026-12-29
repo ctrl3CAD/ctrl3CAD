@@ -5952,7 +5952,6 @@
  "Timing belt": "Cinghia dentata",
  "V-belt": "Cinghia trapezoidale",
  "Conveyor chain (ISO 1977)": "Catena da trasporto (ISO 1977)",
- "Lifting chain (ISO 4347)": "Catena di sollevamento (ISO 4347)",
  "Cable carrier": "Catena portacavi",
  "Automatic": "Automatico",
  "The shaft's diameter; with a taper bush the shaft in the bush. 0: no hole.": "Il diametro dell'albero; con la bussola conica l'albero nella bussola. 0: nessun foro.",
@@ -6019,7 +6018,6 @@
  "Sheave diameter:": "Diametro della puleggia:",
  "Hangs on the left:": "Pende a sinistra:",
  "Hangs on the right:": "Pende a destra:",
- "Sheave": "Puleggia",
  "The moving end below the fixed one": "L'estremità mobile sotto quella fissa",
  "Cable Ø": "Cavo Ø",
  "Inner width:": "Larghezza interna:",
@@ -6102,5 +6100,11 @@
  " kg": " kg",
  "kg": "kg",
  "%1 × %2": "%1 × %2",
- " kN": " kN"
+ " kN": " kN",
+ "Lifting chain (ISO 4347, DIN 8150)": "Catena di sollevamento (ISO 4347, DIN 8150)",
+ "Gall chain (GK)": "Catena Galle (GK)",
+ "Sheave or Sprocket": "Puleggia o pignone",
+ "Gall chain %1, %2 links": "Catena Galle %1, %2 maglie",
+ "Plates in a link": "Piastre per maglia",
+ "Pitch diameter": "Diametro primitivo"
 }

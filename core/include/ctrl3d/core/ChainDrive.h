@@ -41,11 +41,16 @@ struct Size {
     char rollers = 0;         // B the bush alone, S a small roller, P a plain one, F a flanged one
     double bush = 0.0, flange = 0.0, flangeThick = 0.0;
     double attachAcross = 0.0, attachHeight = 0.0, attachHole = 0.0;
+    // A Gall chain (DIN 8150) besides: its plates in one link. 'roller' is then the pin between the plates, which
+    // the teeth take, 'pin' its journals, where the plates turn.
+    int gall = 0;
+    const char* standard() const { return conveyor ? "ISO 1977" : gall ? "DIN 8150" : "ISO 606"; }
     bool american() const { return !name.empty() && (name.back() == 'A' || name.back() == 'C'); }
     double bearing(int strands) const { return over * pin * strands; }  // mm2
 };
 const std::vector<Size>& sizes();
-const Size* findSize(const std::string& name);  // "08B", "08B-2" too; "M56-P-100"
+const Size* findSize(const std::string& name);  // "08B", "08B-2" too; "M56-P-100", "GK-50"
+const std::vector<Size>& gallSizes();         // DIN 8150, pitches 15 to 120
 // Conveyor chains of ISO 1977 with solid pins: the breaking force, B S P or F, the pitch.
 std::string conveyorName(int force, char rollers, double pitch);
 const std::vector<int>& conveyorForces();

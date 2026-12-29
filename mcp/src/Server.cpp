@@ -7304,7 +7304,7 @@ struct Server::Impl {
             });
         add("chain",
             "Roller chain drives of ISO 606 (05B to 72B, 04C to 48A, one to three strands) and conveyor chains of ISO 1977 (M56-P-100: the "
-            "breaking force in kN, the rollers B bush alone, S small, P plain, F flanged, the pitch). 'list' true: the chains with their "
+            "breaking force in kN, the rollers B bush alone, S small, P plain, F flanged, the pitch); a sprocket or a layout also for a Gall chain of DIN 8150 (GK-50, its pitch). 'list' true: the chains with their "
             "dimensions, breaking forces and masses, and the taper bushes. 'sprocket' {chain 08B, strands 1, teeth 19, bore, shaft "
             "bore|keyway|two-keyways|d-flat|double-d|square|hexagon|spline-iso14|spline-din5480, hub none|front|back|both, hub_diameter, "
             "hub_length (0: the usual), bush (a taper bush instead of the bore: 1210 ...), set_screw (M), holes, hole_diameter}: "
@@ -7552,12 +7552,13 @@ struct Server::Impl {
                 return out;
             });
         add("lift_chain",
-            "Leaf chains that lift over a sheave (ISO 4347: LH0822 to LH3288, once BL, and the light LL0822 to LL4866). 'list' true: "
+            "Chains that lift: leaf chains over a sheave (ISO 4347: LH0822 to LH3288, once BL, and the light LL0822 to LL4866) and Gall "
+            "chains over a sprocket (DIN 8150: GK-15 to GK-120, 'gall' true to choose one, 'teeth' of the sprocket, 0: 12). 'list' true: "
             "them all. 'chain' (empty: chosen), 'light', 'load' (N on one chain), 'safety' (5; 10 where people ride), 'sheave' (its "
             "diameter, 0: five pitches), 'left' and 'right' (how far it hangs on each side, mm), 'body' the sheave's {bore, shaft, hub "
             "...} as a sprocket in chain. Returns the rating; 'assembly' + 'folder' the sheave with every link, that turns and lifts, or "
             "'insert' into the open assembly at 'at'.",
-            objectSchema({{"list", {{"type", "boolean"}}}, {"chain", {{"type", "string"}}}, {"light", {{"type", "boolean"}}}, {"load", {{"type", "number"}}}, {"safety", {{"type", "number"}}},
+            objectSchema({{"list", {{"type", "boolean"}}}, {"chain", {{"type", "string"}}}, {"light", {{"type", "boolean"}}}, {"gall", {{"type", "boolean"}}}, {"teeth", {{"type", "integer"}}}, {"load", {{"type", "number"}}}, {"safety", {{"type", "number"}}},
                           {"sheave", {{"type", "number"}}}, {"left", {{"type", "number"}}}, {"right", {{"type", "number"}}}, {"body", {{"type", "object"}}},
                           {"assembly", {{"type", "string"}}}, {"folder", {{"type", "string"}}}, {"insert", {{"type", "boolean"}}}, {"at", {{"type", "array"}}}, {"base", json::object()}}),
             [this](const json& args) {
@@ -7566,14 +7567,16 @@ struct Server::Impl {
                 if (args.value("list", false)) {
                     json all = json::array();
                     for (const lf::Leaf& c : lf::leaves()) all.push_back({{"chain", c.name}, {"pitch", c.pitch}, {"plate_height", c.height}, {"plate", c.thick}, {"pin", c.pin}, {"lacing", {c.outer, c.inner}}, {"breaking_force", c.strength}, {"mass", c.mass()}});
+                    for (const core::chain::Size& c : core::chain::gallSizes()) all.push_back({{"chain", c.name}, {"pitch", c.pitch}, {"inner_width", c.inner}, {"plate_height", c.plate}, {"plate", c.innerThick}, {"plates_in_a_link", c.gall}, {"pin", c.roller}, {"journal", c.pin}, {"width", c.width[0]}, {"breaking_force", c.strength[0]}, {"mass", c.mass[0]}});
                     out["chains"] = all;
                 }
                 lf::Lift l;
+                l.gall = args.value("gall", l.gall), l.teeth = args.value("teeth", l.teeth);
                 l.chain = args.value("chain", l.chain), l.light = args.value("light", l.light), l.load = args.value("load", l.load), l.safety = args.value("safety", l.safety);
                 l.sheave = args.value("sheave", l.sheave), l.left = args.value("left", l.left), l.right = args.value("right", l.right);
                 if (args.contains("body")) l.body = wheelBodyFrom(args["body"]);
                 const lf::Rating r = lf::rate(l);
-                out["rating"] = {{"chain", r.chain}, {"sheave", r.sheave}, {"safety", r.safety}, {"joint_pressure", r.pressure}, {"mass", r.mass}, {"links", r.links}, {"travel", r.travel}, {"problems", r.problems}, {"warnings", r.warnings}};
+                out["rating"] = {{"chain", r.chain}, {"sheave", r.sheave}, {"safety", r.safety}, {"joint_pressure", r.pressure}, {"mass", r.mass}, {"links", r.links}, {"teeth", r.teeth}, {"travel", r.travel}, {"problems", r.problems}, {"warnings", r.warnings}};
                 writeDrive(args, {}, r.chain.empty() ? r.problems : std::vector<std::string>{}, [&](const core::chain::BuildOptions& o) { return lf::build(l, o); }, "Add lifting chain", out);
                 return out;
             });
