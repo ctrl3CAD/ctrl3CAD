@@ -400,11 +400,19 @@ core::DriveShape shapeOf(const json& product, const json& shared) {
         {"motor_rise", &core::DriveShape::motorRise}, {"recess", &core::DriveShape::recess}, {"gear_from", &core::DriveShape::gearFrom}, {"gear_depth", &core::DriveShape::gearDepth},
         {"gear_front", &core::DriveShape::gearFront}, {"gear_back", &core::DriveShape::gearBack}, {"motor_length", &core::DriveShape::motorLength}, {"motor_depth", &core::DriveShape::motorDepth},
         {"foot_front", &core::DriveShape::footFront}, {"foot_middle", &core::DriveShape::footMiddle}, {"hole_angle", &core::DriveShape::holeAngle}, {"hole_step", &core::DriveShape::holeStep}, {"bore", &core::DriveShape::bore}, {"bore_length", &core::DriveShape::boreLength},
-        {"arm_hole", &core::DriveShape::armHole}, {"arm_height", &core::DriveShape::armHeight}, {"arm_from", &core::DriveShape::armFrom}, {"arm_width", &core::DriveShape::armWidth}};
+        {"arm_hole", &core::DriveShape::armHole}, {"arm_height", &core::DriveShape::armHeight}, {"arm_from", &core::DriveShape::armFrom}, {"arm_width", &core::DriveShape::armWidth},
+        {"cover", &core::DriveShape::cover}, {"cover_length", &core::DriveShape::coverLength}, {"flange_side", &core::DriveShape::flangeSide}, {"socket", &core::DriveShape::socket}, {"socket_depth", &core::DriveShape::socketDepth},
+        {"side_along", &core::DriveShape::sideAlong}, {"side_up", &core::DriveShape::sideUp}, {"side_hole", &core::DriveShape::sideHole}, {"side_ahead", &core::DriveShape::sideAhead}, {"side_low", &core::DriveShape::sideLow},
+        {"side_width", &core::DriveShape::sideWidth}, {"side_thickness", &core::DriveShape::sideThick}, {"side_length", &core::DriveShape::sideLength}, {"side_height", &core::DriveShape::sideTall},
+        {"fore_length", &core::DriveShape::foreLength}, {"fore_below", &core::DriveShape::foreBelow}, {"fore_above", &core::DriveShape::foreAbove}, {"fore_width", &core::DriveShape::foreWidth}, {"fore_drop", &core::DriveShape::foreDrop},
+        {"fore_side", &core::DriveShape::foreSide}, {"fore_rise", &core::DriveShape::foreRise}, {"fore_front", &core::DriveShape::foreFront}, {"fore_depth", &core::DriveShape::foreDepth}};
     for (const auto& [name, member] : known) {
         const double value = numberOf(*size, name);
         if (value > 0.0 && value < 10000.0) out.*member = value;
     }
+    if (const auto angles = size->find("hole_angles"); angles != size->end() && angles->is_array() && angles->size() <= 24)
+        for (const json& each : *angles)
+            if (each.is_number()) out.holeAngles.push_back(std::clamp(each.get<double>(), -360.0, 360.0));
     if (const auto model = holder->find("model"); model != holder->end() && model->is_object() && plainPath(textOf(*model, "file"))) {
         out.model = textOf(*model, "file");
         for (const auto& [name, to, most] : {std::tuple{"turn", &out.modelTurn, 360.0}, std::tuple{"shift", &out.modelShift, 10000.0}})

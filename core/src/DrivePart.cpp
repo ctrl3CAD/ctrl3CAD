@@ -156,6 +156,22 @@ void motorBehind(Document& part, const DriveShape& s, const MotorPlace& place, d
     }
 }
 
+// The outline of a housing, its corners broken.
+void outline(Sketch& sketch, const std::vector<Point2>& corners, double broken);
+
+// Further gears before the motor, in line with it; the motor then stands behind them.
+void foreGears(Document& part, const DriveShape& s, MotorPlace& place) {
+    if (!s.fore() || s.turned()) return;
+    const double neck = s.foreLength * 0.38, half = s.foreWidth / 2.0;
+    Sketch round_ = place.at(0.0, neck);
+    round_.circles.push_back({{place.u, place.v}, std::min({s.foreBelow, s.foreAbove, half}) * 0.62});
+    made(part, FeatureType::Extrude, std::move(round_), {{"depth", neck}}, "Fore gears' neck");
+    Sketch housing = place.at(neck, s.foreLength - neck);
+    outline(housing, {{place.u - half, place.v - s.foreBelow}, {place.u + half, place.v - s.foreBelow}, {place.u + half, place.v + s.foreAbove}, {place.u - half, place.v + s.foreAbove}}, half * 0.45);
+    made(part, FeatureType::Extrude, std::move(housing), {{"depth", s.foreLength - neck}}, "Fore gears");
+    place.start += place.along * s.foreLength, place.v -= s.foreDrop;
+}
+
 // A geared motor: the housing of the gears with its bearing in front, on feet or behind a round flange,
 // and the motor behind it.
 void gearedBody(Document& part, const DriveShape& s) {
@@ -195,10 +211,11 @@ void gearedBody(Document& part, const DriveShape& s) {
             for (const double y : {s.footFrom, s.footFrom + s.footAlong}) holes.circles.push_back({{x, y}, s.footHole / 2.0});
         made(part, FeatureType::Cut, std::move(holes), {{"depth", thick}}, "Foot holes");
     }
-    motorBehind(part, s, {SketchPlane::Front, 0.0, -s.motorDrop, -s.gearLength, -1.0, 1.0}, s.body - s.gearLength);
+    MotorPlace place{SketchPlane::Front, 0.0, s.motorRise - s.motorDrop, -s.gearLength, -1.0, 1.0};
+    foreGears(part, s, place);
+    motorBehind(part, s, place, s.body + place.start);
 }
 
-// The outline of a housing, its corners broken.
 void outline(Sketch& sketch, const std::vector<Point2>& corners, double broken) {
     const std::size_t count = corners.size();
     std::vector<Point2> line;
@@ -249,27 +266,62 @@ void unitBody(Document& part, const DriveShape& s) {
             between.circles.push_back({{s.motorDepth, axis}, std::min(r * 0.92, s.gearDepth * 0.5)});
             made(part, FeatureType::Extrude, std::move(between), {{"depth", start - s.gearBack}}, "Motor side");
         }
-        motorBehind(part, s, {SketchPlane::Right, s.motorDepth, axis, start, 1.0, -1.0}, s.motorLength);
+        MotorPlace place{SketchPlane::Right, s.motorDepth, axis, start, 1.0, -1.0};
+        if (s.turned()) {
+            // A worm gear before the worm gear: the motor lies along the output, behind.
+            const double x = start + s.foreSide, half_ = s.foreWidth / 2.0;
+            Sketch neck = place.at(0.0, s.foreSide - half_);
+            neck.circles.push_back({{s.motorDepth, axis}, std::min({s.foreBelow, s.foreAbove, s.foreDepth, s.foreFront}) * 0.86});
+            made(part, FeatureType::Extrude, std::move(neck), {{"depth", s.foreSide - half_}}, "Fore gears' neck");
+            block({{x - half_, axis - s.foreBelow}, {x + half_, axis - s.foreBelow}, {x + half_, axis + s.foreAbove}, {x - half_, axis + s.foreAbove}}, s.motorDepth - s.foreFront, s.motorDepth + s.foreDepth, "Fore gears");
+            place = {SketchPlane::Front, x, axis + s.foreRise, -s.motorDepth - s.foreDepth, -1.0, 1.0};
+            if (s.foreLength > s.foreDepth + 0.05) {
+                Sketch between = place.at(0.0, s.foreLength - s.foreDepth);
+                between.circles.push_back({{place.u, place.v}, r * 0.86});
+                made(part, FeatureType::Extrude, std::move(between), {{"depth", s.foreLength - s.foreDepth}}, "Motor side");
+                place.start -= s.foreLength - s.foreDepth;
+            }
+        }
+        foreGears(part, s, place);
+        motorBehind(part, s, place, s.motorLength);
+    } else {
+        MotorPlace place{SketchPlane::Front, 0.0, axis, -s.gearLength, -1.0, 1.0};
+        foreGears(part, s, place);
+        motorBehind(part, s, place, s.body + place.start);
     }
-    else motorBehind(part, s, {SketchPlane::Front, 0.0, axis, -s.gearLength, -1.0, 1.0}, s.body - s.gearLength);
+    if (s.cover > s.shaft && s.coverLength > 0.0) round(part, -back - s.coverLength, s.coverLength, s.cover, "Cover of the shrink disc");
     // The flange and its neck, or the bearing before the housing.
     if (s.disc > 0.0) {
         const double plate = s.plate > 0.0 ? s.plate : s.disc * 0.06, neck = std::min(s.circle > 0.0 ? s.circle - 2.6 * s.hole : s.disc * 0.7, 2.0 * std::min({half, low, left}) * 0.98);
-        round(part, -plate, plate, s.disc, "Flange");
+        if (s.flangeSide > 0.0) {
+            // Straight sides, the corners cut where the slots leave them.
+            const double a = s.flangeSide / 2.0, c = std::max(a * 0.5, (s.circle / 2.0 + s.hole * 0.4) * std::sqrt(2.0) - a);
+            Sketch flange = on(-plate);
+            const Point2 p[8] = {{-c, -a}, {c, -a}, {a, -c}, {a, c}, {c, a}, {-c, a}, {-a, c}, {-a, -c}};
+            for (int i = 0; i < 8; ++i) flange.lines.push_back({p[i], p[(i + 1) % 8]});
+            made(part, FeatureType::Extrude, std::move(flange), {{"depth", plate}}, "Flange");
+        } else {
+            round(part, -plate, plate, s.disc, "Flange");
+        }
         if (s.gearFrom > plate) round(part, -s.gearFrom, s.gearFrom - plate, neck, "Neck");
     } else if (s.gearFrom > 0.0) {
         round(part, -s.gearFrom, s.gearFrom, s.collar > s.shaft ? s.collar : std::max(s.pilot, s.shaft * 1.35), "Bearing");
     }
     if (s.pilotHeight > 0.0) round(part, 0.0, s.pilotHeight, s.pilot, "Centring");
+    if (s.socket > 0.0 && s.socketDepth > 0.0) {
+        Sketch let = on(0.0);
+        let.circles.push_back({{0.0, 0.0}, s.socket / 2.0});
+        made(part, FeatureType::Cut, std::move(let), {{"depth", s.socketDepth}}, "Centring");
+    }
     if (s.recess > 0.0) {
         Sketch open = on(s.pilotHeight);
-        open.circles.push_back({{0.0, 0.0}, std::max(s.shaft * 0.62, s.pilot * 0.33)});
+        open.circles.push_back({{0.0, 0.0}, std::max(s.shaft * 0.62, std::max(s.pilot, s.socket) * 0.33)});
         made(part, FeatureType::Cut, std::move(open), {{"depth", s.recess + s.pilotHeight}}, "Recess");
     }
     if (s.hollow()) {
         const double end = s.collarLength - s.recess;
         round(part, end - s.boreLength, s.boreLength, s.shaft, "Hollow shaft");
-        const double front = std::max(end, s.recess > 0.0 ? 0.0 : s.pilotHeight), all = std::max(s.boreLength - end, back) + 1.0;
+        const double front = std::max(end, s.recess > 0.0 ? 0.0 : s.pilotHeight), all = s.cover > 0.0 ? s.boreLength - end : std::max(s.boreLength - end, back) + 1.0;
         Sketch bore = on(front);
         bore.circles.push_back({{0.0, 0.0}, s.bore / 2.0});
         made(part, FeatureType::Cut, std::move(bore), {{"depth", all + front}}, "Bore");
@@ -307,6 +359,23 @@ void unitBody(Document& part, const DriveShape& s) {
             }
         if (!s.footPlate()) made(part, FeatureType::Cut, std::move(pockets), {{"depth", s.footHole * 1.6}}, "Room for the screws");
         made(part, FeatureType::Cut, std::move(holes), {{"depth", thick}}, "Foot holes");
+    }
+    if (s.sideFeet()) {
+        const double half_ = s.sideWidth / 2.0, front = s.sideAhead + (s.sideLength - s.sideAlong) / 2.0;
+        Sketch bars = on(front - s.sideLength);
+        for (const double y : {-s.sideLow, s.sideUp - s.sideLow})
+            for (const double side : {-1.0, 1.0}) {
+                const Point2 p[4] = {{side * half_, y - s.sideTall / 2.0}, {side * (half_ - s.sideThick), y - s.sideTall / 2.0}, {side * (half_ - s.sideThick), y + s.sideTall / 2.0}, {side * half_, y + s.sideTall / 2.0}};
+                for (int i = 0; i < 4; ++i) bars.lines.push_back({p[i], p[(i + 1) % 4]});
+            }
+        made(part, FeatureType::Extrude, std::move(bars), {{"depth", s.sideLength}}, "Side feet");
+        for (const double side : {-1.0, 1.0}) {
+            Sketch across;
+            across.plane = SketchPlane::Right, across.offset = side > 0.0 ? half_ : -half_ + s.sideThick;  // x along -Z
+            for (const double z : {-s.sideAhead, s.sideAlong - s.sideAhead})
+                for (const double y : {-s.sideLow, s.sideUp - s.sideLow}) across.circles.push_back({{z, y}, s.sideHole / 2.0});
+            made(part, FeatureType::Cut, std::move(across), {{"depth", s.sideThick}}, "Side foot holes");
+        }
     }
     if (s.armHole > 0.0 && s.armHeight > 0.0 && s.armFrom > 0.0) {
         const double eye = s.armWidth > 0.0 ? s.armWidth / 2.0 : s.armHole / 2.0, free = s.armHole * 1.3, from = s.gearFrom - 1.0, to = s.armFrom + free, over = std::max(s.gearTop, axis + r) + 1.0;
@@ -371,7 +440,8 @@ std::optional<Document> drivePart(const DriveShape& s, const std::string& name) 
         if (s.motorSide()) round(part, -s.body, s.body - housing, s.back(), "Motor side");
     }
     if (!s.unit() && s.pilotHeight > 0.0) round(part, 0.0, s.pilotHeight, s.pilot, "Centring");
-    if (s.collar > s.shaft && s.collarLength > 0.0) round(part, 0.0, s.collarLength, s.collar, "Collar");
+    // One wider than the centring is the machined face, behind it.
+    if (s.collar > s.shaft && s.collarLength > 0.0 && !(s.unit() && s.pilotHeight > 0.0 && s.collar > s.pilot)) round(part, 0.0, s.collarLength, s.collar, "Collar");
     if (!s.hollow()) round(part, -s.recess, s.shaftLength + s.recess, s.shaft, "Shaft");
     // A key whose length is not said takes most of the shaft.
     const double keyLength = s.keyLength > 0.0 ? s.keyLength : s.shaftLength * 0.8, keyEnd = s.keyLength > 0.0 ? (s.keyEnd > 0.0 ? s.keyEnd : std::max(0.0, s.shaftLength - s.keyLength) / 2.0) : s.shaftLength * 0.1;
@@ -396,6 +466,16 @@ std::optional<Document> drivePart(const DriveShape& s, const std::string& name) 
             holes.circles.push_back({{s.circle / 2.0 * std::cos(angle), s.circle / 2.0 * std::sin(angle)}, (s.hole > 0.0 ? s.hole : s.thread) / 2.0});
         }
         const double plate = s.plate > 0.0 ? s.plate : s.iec() ? s.disc * 0.06 : s.square * 0.1;
+        if (s.flangeSide > 0.0) {
+            // Slots, open outwards.
+            Sketch slots = on(0.0);
+            for (int i = 0; i < count; ++i) {
+                const double c = std::cos(s.holeAt(i)), t = std::sin(s.holeAt(i)), from = s.circle / 2.0, to = s.flangeSide, w = s.hole / 2.0;
+                const Point2 p[4] = {{from * c + w * t, from * t - w * c}, {to * c + w * t, to * t - w * c}, {to * c - w * t, to * t + w * c}, {from * c - w * t, from * t + w * c}};
+                for (int k = 0; k < 4; ++k) slots.lines.push_back({p[k], p[(k + 1) % 4]});
+            }
+            made(part, FeatureType::Cut, std::move(slots), {{"depth", plate}}, "Slots");
+        }
         made(part, FeatureType::Cut, std::move(holes), {{"depth", s.hole > 0.0 ? plate : std::max(s.threadDepth, s.thread)}}, "Mounting holes");
     }
     if (!s.hollow() && s.shaftThread > 0.0 && s.shaftThread < s.shaft) {
