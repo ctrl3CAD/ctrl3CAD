@@ -205,9 +205,158 @@ core::Document iecDrawing(const std::string& file, const core::DriveShape& s, co
     return out;
 }
 
+// A geared motor with its output beside or square to its motor. Seen along the output and from its side.
+core::Document unitDrawing(const std::string& file, const core::DriveShape& s, const core::Sheet& fresh) {
+    core::Drawing drawing;
+    core::Sheet& sheet = drawing.sheets[0];
+    sheet = fresh;
+    sheet.views.clear(), sheet.annotations.clear();
+    sheet.format = core::SheetFormat::A4, sheet.landscape = true;
+    const auto paper = sheet.size();
+    const double margin = core::styleOf(sheet.standard).margin, low = margin + 38.0;
+    const bool feet = s.feet(), angled = s.angled();
+    const double r = s.frame / 2.0, axis = s.motorRise - s.motorDrop, end = s.shoulder(), half = s.shaft / 2.0, floor_ = feet ? s.height : s.gearBottom;
+    const double back = std::max(s.gearFrom + s.gearDepth, s.hollow() ? s.recess + s.boreLength : 0.0), disc = s.disc / 2.0;
+    const double up = std::max({s.gearTop, axis + r, disc}), down = std::max({floor_, r - axis, disc});
+    // Along the output, then across it.
+    const double from = angled ? -std::max(back, s.motorDepth + r) : -s.body, to = std::max({end, s.pilotHeight, angled ? s.boxHeight - s.motorDepth : 0.0});
+    const double left_ = -std::max(angled ? s.gearFront : s.gearWidth / 2.0, disc), right_ = angled ? s.motorStart() + s.motorLength : std::max({s.gearWidth / 2.0, disc, r, s.boxHeight});
+    const double deep = to - from, wide = right_ - left_;
+    const auto scale = core::fittingScale(deep + wide, up + down, paper[0] - 2.0 * margin - 122.0, paper[1] - margin - low - 52.0);
+    sheet.scaleNumerator = scale[0], sheet.scaleDenominator = scale[1];
+    const double k = sheet.scale(), mm = 1.0 / k;
+    const bool third = sheet.projection == core::Projection::ThirdAngle;
+    core::DrawingView side = seenFrom(drawing, file, "left"), face = seenFrom(drawing, file, "front");
+    const double gap = s.disc > 0.0 ? 60.0 : 46.0, left = (paper[0] - (deep + wide) * k - gap) / 2.0 + (third ? 0.0 : 3.0), middle = low + (paper[1] - margin - low) / 2.0 + 3.0;
+    side.position = {third ? left + deep * k / 2.0 : left + wide * k + gap + deep * k / 2.0, middle};
+    face.position = {third ? left + deep * k + gap + wide * k / 2.0 : left + wide * k / 2.0, middle};
+    side.tangentLines = face.tangentLines = false;
+    sheet.views = {side, face};
+    std::vector<core::Annotation> all;
+    const auto flat = [&](core::ViewId view, core::Point2 a, core::Point2 b, double y, const char* prefix = "") { all.push_back(measured(view, K::Horizontal, a, b, {(a.x + b.x) / 2.0, y}, prefix)); };
+    const auto tall = [&](core::ViewId view, core::Point2 a, core::Point2 b, double x, const char* prefix = "") { all.push_back(measured(view, K::Vertical, a, b, {x, (a.y + b.y) / 2.0}, prefix)); };
+    const auto centre = [&](core::ViewId view, core::Point2 a, core::Point2 b) {
+        core::Annotation line;
+        line.view = view, line.kind = K::CentreLine, line.points = {a, b};
+        all.push_back(std::move(line));
+    };
+    const auto below = [&](int row) { return -down - (9.0 + 8.0 * row) * mm; };
+    const auto above = [&](int row) { return up + (7.0 + 8.0 * row) * mm; };
+    centre(side.id, {from - 3.0 * mm, 0.0}, {to + 3.0 * mm, 0.0});
+    centre(face.id, {left_ - 3.0 * mm, 0.0}, {(angled ? s.gearBack : right_) + 3.0 * mm, 0.0});
+    centre(face.id, {0.0, -down - 3.0 * mm}, {0.0, up + 3.0 * mm});
+    if (angled) centre(face.id, {s.motorStart(), axis}, {right_ + 3.0 * mm, axis}), centre(side.id, {-s.motorDepth, axis - 4.0 * mm}, {-s.motorDepth, axis + 4.0 * mm});
+    else centre(side.id, {from - 3.0 * mm, axis}, {-s.gearLength, axis}), centre(face.id, {-4.0 * mm, axis}, {4.0 * mm, axis});
+
+    // From the side: how deep it is, the shaft, the flange.
+    const double floorAt = -floor_;
+    int row = 0;
+    if (feet) {
+        for (const double z : {-s.footStart(), -s.footStart() - s.footAlong}) centre(side.id, {z, floorAt - 2.0 * mm}, {z, floorAt + 6.0 * mm});
+        flat(side.id, {-s.footStart() - s.footAlong, floorAt}, {-s.footStart(), floorAt}, below(row));
+        if (std::abs(s.footStart()) * k < 0.05) {
+        } else if (s.footStart() * k >= 9.0) flat(side.id, {-s.footStart(), floorAt}, {0.0, -half}, below(row));
+        else all.push_back(measured(side.id, K::Horizontal, {-s.footStart(), floorAt}, {0.0, -half}, {6.0 * mm, below(row)}));
+        ++row;
+    }
+    const double mouth = s.disc > 0.0 ? -disc : s.pilot > 0.0 ? -s.pilot / 2.0 : -half;
+    flat(side.id, {-s.gearFrom - s.gearDepth, floorAt * 0.8}, {0.0, mouth}, below(row));
+    if (s.shoulder() > 0.0) all.push_back(measured(side.id, K::Horizontal, {0.0, mouth}, {end, -half}, {end * k < 9.0 ? end + 7.0 * mm : end / 2.0, below(row)}));
+    ++row;
+    if (!angled) flat(side.id, {-s.body, axis - r}, {end, s.hollow() ? mouth : -half}, below(row));
+    if (s.disc > 0.0 && s.plate > 0.0) all.push_back(measured(side.id, K::Horizontal, {-s.plate, disc}, {0.0, disc}, {-s.plate - 7.0 * mm, above(0)}));
+    if (s.pilotHeight > 0.0) all.push_back(measured(side.id, K::Horizontal, {0.0, s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, {s.pilotHeight + 8.0 * mm, above(0)}));
+    double out = std::max(to, 0.0) + 9.0 * mm;
+    if (!s.hollow()) all.push_back(measured(side.id, K::Vertical, {end, -half}, {end, half}, {out, s.shaft * k < 18.0 ? -half - 9.0 * mm : 0.0}, kRound)), out += 9.0 * mm;
+    if (s.pilot > 0.0) tall(side.id, {s.pilotHeight, -s.pilot / 2.0}, {s.pilotHeight, s.pilot / 2.0}, out, kRound), out += 9.0 * mm;
+    if (s.disc > 0.0) tall(side.id, {0.0, -disc}, {0.0, disc}, out, kRound);
+    const double behind = from - 9.0 * mm;
+    if (!angled) {
+        tall(side.id, {-s.body, axis - r}, {-s.body, axis + r}, behind, kRound);
+        tall(side.id, {end, 0.0}, {-s.body, axis}, behind - 9.0 * mm);
+        if (std::abs(s.gearLength - s.gearFrom - s.gearDepth) > 0.05) flat(side.id, {-s.gearLength, axis + r * 0.8}, {0.0, s.disc > 0.0 ? disc : s.pilot > 0.0 ? s.pilot / 2.0 : half}, above(1));
+    } else {
+        flat(side.id, {-s.motorDepth, axis}, {0.0, s.disc > 0.0 ? disc : s.pilot > 0.0 ? s.pilot / 2.0 : half}, above(1));
+    }
+    if (s.armHole > 0.0) {
+        centre(side.id, {-s.armFrom, s.armHeight - 4.0 * mm}, {-s.armFrom, s.armHeight + 4.0 * mm});
+        centre(side.id, {-s.armFrom - 4.0 * mm, s.armHeight}, {-s.armFrom + 4.0 * mm, s.armHeight});
+        tall(side.id, {end, 0.0}, {-s.armFrom, s.armHeight}, std::max(to, 0.0) + (s.disc > 0.0 ? 36.0 : s.hollow() && s.pilot <= 0.0 ? 9.0 : 27.0) * mm);
+    }
+
+    // Along the output.
+    const double beside = left_ - 9.0 * mm;
+    tall(face.id, {0.0, floorAt}, {0.0, 0.0}, beside);
+    tall(face.id, {0.0, 0.0}, {0.0, s.gearTop}, beside);
+    row = 0;
+    if (angled) {
+        if (feet) {
+            const double first = s.footFront > 0.0 ? s.footFront : s.footAcross / 2.0;
+            if (s.footMiddle > 0.0) centre(face.id, {s.footMiddle - first, floorAt - 2.0 * mm}, {s.footMiddle - first, floorAt + 6.0 * mm});
+            for (const double x : {-first, s.footAcross - first}) centre(face.id, {x, floorAt - 2.0 * mm}, {x, floorAt + 6.0 * mm});
+            // Short ones stand outside their arrows.
+            const double second = s.footAcross - first, room = 9.0 * mm;
+            all.push_back(measured(face.id, K::Horizontal, {-first, floorAt}, {0.0, 0.0}, {first < room ? -first - 6.0 * mm : -first / 2.0, below(row)}));
+            all.push_back(measured(face.id, K::Horizontal, {0.0, 0.0}, {second, floorAt}, {second < room ? second + 6.0 * mm : second / 2.0, below(row)}));
+            ++row;
+        }
+        flat(face.id, {-s.gearFront, 0.0}, {0.0, 0.0}, below(row));
+        flat(face.id, {0.0, 0.0}, {s.gearBack, floorAt * 0.5}, below(row));
+        ++row;
+        flat(face.id, {-s.gearFront, 0.0}, {right_, axis - r}, below(row));
+        tall(face.id, {right_, axis - r}, {right_, axis + r}, right_ + 9.0 * mm, kRound);
+        if (std::abs(axis) > 0.05) all.push_back(measured(face.id, K::Vertical, {s.gearBack, 0.0}, {right_, axis}, {right_ + 18.0 * mm, std::abs(axis) * k < 14.0 ? std::min(axis, 0.0) - 8.0 * mm : axis / 2.0}));
+        if (s.boxHeight > r) flat(side.id, {-s.motorDepth, axis}, {s.boxHeight - s.motorDepth, axis}, above(2));
+    } else {
+        flat(face.id, {-s.gearWidth / 2.0, floorAt * 0.7}, {s.gearWidth / 2.0, floorAt * 0.7}, below(0));
+        if (s.boxHeight > r) all.push_back(measured(face.id, K::Horizontal, {0.0, 0.0}, {s.boxHeight, axis}, {s.boxHeight * 0.72, above(0)}));
+    }
+    if (s.circle > 0.0 && (s.hole > 0.0 || s.thread > 0.0)) {
+        // The hole its leader points at: the nearest to the upper right.
+        double angle = 0.0, least = 1e9;
+        for (int i = 0; i < s.holes(); ++i)
+            if (const double off = 1.0 - std::cos(s.holeAt(i) - kTurn * 0.15); off < least) least = off, angle = s.holeAt(i);
+        const double at = s.circle / 2.0 * std::cos(angle), lowest = s.circle / 2.0 * std::sin(angle);
+        const std::string times = std::to_string(s.holes()) + "\xC3\x97 ";
+        core::Annotation ring;
+        ring.view = face.id, ring.kind = K::Sketch, ring.shape = core::SketchShape::Polyline, ring.line = core::PaperLine::Centre, ring.closed = true;
+        for (int i = 0; i < 72; ++i) ring.points.push_back({s.circle / 2.0 * std::cos(i * kTurn / 72.0), s.circle / 2.0 * std::sin(i * kTurn / 72.0)});
+        all.push_back(std::move(ring));
+        core::Annotation circle;
+        circle.view = face.id, circle.kind = K::Note, circle.points = {{-s.circle / 2.0 * std::sqrt(0.5), s.circle / 2.0 * std::sqrt(0.5)}};
+        circle.text = kRound + number(s.circle, sheet), circle.place = {left_ - 4.0 * mm, above(0)};
+        all.push_back(std::move(circle));
+        core::Annotation hole;
+        hole.view = face.id, hole.kind = K::Note, hole.points = {{at, lowest}}, hole.place = {std::max(at, 4.0 * mm) + 8.0 * mm, above(angled ? 0 : 1)};
+        hole.text = times + (s.hole > 0.0 ? kRound + number(s.hole, sheet) : "M" + number(s.thread, sheet) + (s.threadDepth > 0.0 ? " \xC3\x97 " + number(s.threadDepth, sheet) : std::string()));
+        all.push_back(std::move(hole));
+    }
+    std::string words;
+    const auto say = [&](const std::string& each) { words += (words.empty() ? "" : "\n") + each; };
+    if (feet) say((s.footMiddle > 0.0 ? "6\xC3\x97 " : "4\xC3\x97 ") + std::string(kRound) + number(s.footHole, sheet));
+    if (s.armHole > 0.0) say(kRound + number(s.armHole, sheet) + (s.armWidth > 0.0 ? " \xC3\x97 " + number(s.armWidth, sheet) : std::string()));
+    if (s.hollow()) {
+        say(kRound + number(s.bore, sheet) + " H7 / " + kRound + number(s.shaft, sheet) + " \xC3\x97 " + number(s.boreLength, sheet));
+        if (s.keyWidth > 0.0) say("DIN 6885 \xE2\x80\x93 " + number(s.keyWidth, sheet) + (s.keyOver > 0.0 ? " (" + number(s.keyOver, sheet) + ")" : std::string()));
+    } else {
+        if (s.keyWidth > 0.0) say("DIN 6885 \xE2\x80\x93 " + number(s.keyWidth, sheet) + " \xC3\x97 " + number(s.keyHeight, sheet) + (s.keyLength > 0.0 ? " \xC3\x97 " + number(s.keyLength, sheet) : std::string()) + (s.keyOver > 0.0 ? " (" + number(s.keyOver, sheet) + ")" : std::string()));
+        if (s.shaftThread > 0.0) say("DIN 332 \xE2\x80\x93 M" + number(s.shaftThread, sheet) + (s.shaftThreadDepth > 0.0 ? " \xC3\x97 " + number(s.shaftThreadDepth, sheet) : std::string()));
+    }
+    if (!words.empty()) {
+        core::Annotation note;
+        note.view = 0, note.kind = K::Note, note.text = words, note.place = {28.0, margin + 14.0};
+        all.push_back(std::move(note));
+    }
+    put(drawing, std::move(all));
+    core::Document made(core::DocumentType::Drawing, "Product");
+    made.setDrawing(std::move(drawing));
+    return made;
+}
+
 }  // namespace
 
 core::Document driveDrawing(DrawingBuilder& builder, const std::string& file, const core::DriveShape& s, const core::Sheet& fresh) {
+    if (s.unit()) return unitDrawing(file, s, fresh);
     if (s.iec()) return iecDrawing(file, s, fresh);
     core::Drawing drawing;
     core::Sheet& sheet = drawing.sheets[0];
