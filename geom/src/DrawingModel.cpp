@@ -1,4 +1,5 @@
 #include "MeshDrawing.h"
+#include "WideThread.h"
 #include "ctrl3d/geom/DrawingModel.h"
 
 #include <algorithm>
@@ -967,12 +968,12 @@ void DrawingBuilder::prefetchProjections(const core::Drawing& drawing, std::size
             }
         }
     };
-    std::vector<std::thread> running;
+    std::list<WideThread> running;
     for (std::size_t t = 1; t < threads; ++t) {
         running.emplace_back(work);
     }
     work();
-    for (std::thread& each : running) {
+    for (WideThread& each : running) {
         each.join();
     }
     for (Job& job : jobs) {

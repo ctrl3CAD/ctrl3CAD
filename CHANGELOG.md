@@ -33,6 +33,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - An imported STEP file can be turned and shifted (MCP `import_step`: `turn`, `shift`).
 - Open takes STEP files; files on the command line or double-clicked are opened.
 - Patterns of many holes and forms are many times faster.
+- Drawings of large assemblies no longer end the program on macOS: the threads that work them out had too little stack.
 
 ### Assemblies
 - A STEP assembly can be taken apart into parts and sub-assemblies with their names and colours (MCP `import_step_assembly`).
