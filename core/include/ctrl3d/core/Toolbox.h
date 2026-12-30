@@ -61,9 +61,20 @@ enum class ToolboxKind {
     PlanetaryGearbox,  // in line, round output flange, frames 40 to 120
     ZPurlin,           // cold-formed Z with lips, galvanized: purlins
     CPurlin,           // cold-formed C with lips
+    // Parts of machines (MachineParts.cpp); their names there say what each is.
+    AngularBearing, SelfAligningBearing, CylindricalBearing, TaperedBearing, SphericalBearing,
+    ThrustBearing, NeedleBearing, ShaftNut, TabWasher, ShaftCollar,
+    LockingAssembly, BellowsCoupling, ShaftSeal, ORing, CompressionSpring,
+    TensionSpring, DiscSpring, GasSpring, ShockAbsorber, Cylinder,
+    CompactCylinder, MiniCylinder, CylinderFoot, CylinderClevis, RodClevis,
+    RodEye, GuidedCylinder, ParallelGripper, SuctionCup, SpringPin,
+    TaperPin, SplitPin, IndexPlunger, ToggleClamp, ClampingLever,
+    EyeBolt, EyeNut, GreaseNipple, PullHandle, StarKnob,
+    Handwheel, Hinge, LevellingFoot, Castor, RubberBuffer,
 };
 
-enum class ToolboxGroup { Screws, Nuts, Washers, Pins, Rings, Bearings, Units, Profiles, Motors, Gearboxes };
+enum class ToolboxGroup { Screws, Nuts, Washers, Pins, Rings, Bearings, Units, Profiles, Motors, Gearboxes,
+                          ShaftParts, Seals, Springs, Cylinders, Handling, Fixtures, Handles, Feet };
 
 struct ToolboxEntry {
     ToolboxKind kind;
@@ -174,6 +185,23 @@ struct MemberCheck {
 };
 std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size, const std::string& grade,
                                        const MemberLoads& loads);
+
+// What a rolling bearing's maker gives of it, for its life (ISO 281). Values of the Koyo catalogue
+// BS004EN; other makers' differ by some per cent.
+struct BearingData {
+    std::string name;
+    double d = 0.0, D = 0.0, width = 0.0;  // mm; a thrust bearing's height, a tapered one's T
+    double C = 0.0, C0 = 0.0;              // kN, dynamic and static load rating
+    double f0 = 0.0;                       // of a deep groove ball bearing: e and Y follow from f0 Fa / C0
+    double e = 0.0, Y1 = 0.0, Y2 = 0.0, Y0 = 0.0;  // axial load factors: Fa/Fr up to e and above it, static
+    double a = 0.0;                        // where the load acts, from the back face, mm (angular contact, tapered)
+    double speed = 0.0;                    // limiting speed with grease, rpm (0: not given)
+    double mass = 0.0;                     // kg (0: not given)
+    bool roller = false;                   // life exponent 10/3 instead of 3
+    bool thrust = false;
+};
+// Nothing for a kind that is no rolling bearing, or a size without ratings.
+std::optional<BearingData> toolboxBearing(ToolboxKind kind, const std::string& size);
 
 // The lengths a size comes in, mm; empty for parts without a length.
 std::vector<double> toolboxLengths(ToolboxKind kind, const std::string& size);

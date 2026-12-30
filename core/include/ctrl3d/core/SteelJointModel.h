@@ -46,6 +46,7 @@ struct JointDimension {
     // its left (or, 'before', its right).
     bool aligned = false;
     double off = 0.0;
+    std::string prefix{}, fit{};  // "⌀" before the values, "k6" after them
 };
 struct JointAngle {
     std::array<Vec3d, 2> a, b;  // two lines
@@ -70,9 +71,9 @@ struct JointOutline {
 struct JointView {
     std::string from;           // a named orientation; all but the first lie projected from it
     bool hiddenLines = false;
-    std::vector<JointDimension> dimensions;
-    std::vector<JointWeld> welds;
-    std::vector<JointCallout> callouts;
+    std::vector<JointDimension> dimensions{};
+    std::vector<JointWeld> welds{};
+    std::vector<JointCallout> callouts{};
     std::vector<JointAngle> angles{};
     std::vector<std::array<Vec3d, 2>> axes{};  // centre lines
     std::vector<JointOutline> outlines{};
@@ -85,10 +86,19 @@ struct JointView {
     std::optional<std::array<Vec3d, 2>> cut{};
 };
 
+// One of its parts slides along another: a joint of the assembly, with a motion there and back.
+struct JointSlide {
+    std::size_t base = 0, moving = 0;  // the parts, by their first pieces
+    std::string name;
+    Vec3d point{0.0, 0.0, 0.0}, direction{1.0, 0.0, 0.0};
+    double travel = 0.0, seconds = 1.0;
+};
+
 struct JointModel {
     std::string name;
     std::vector<JointPart> parts;
     std::vector<JointView> views;
+    bool small = false;         // a machine element: up to full size on its sheet
     bool large = false;         // a whole bay: a smaller scale, its details beside it
     std::string bars = "bars";
     std::string plates = "plates";  // what the drawing's sheet of loose plates is called
@@ -97,6 +107,7 @@ struct JointModel {
     std::vector<JointModel> also{};
     bool apart = false;         // one of those with part files of its own, in a folder of its name
     std::string drawnAs{};      // the one of them that stands for this model in its own views (the steel without its cladding)
+    std::vector<JointSlide> slides{};
     // What the model leaves open, for the user to know.
     std::vector<std::string> notes;
 };

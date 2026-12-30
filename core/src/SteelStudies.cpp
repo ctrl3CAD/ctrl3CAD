@@ -561,6 +561,15 @@ bool setField(const SteelField& f, const std::string& text) {
                     }
                 }
             }
+            // Or the size alone: "6206".
+            for (const ToolboxKind kind : f.kinds) {
+                for (const std::string& size : toolboxSizes(kind)) {
+                    if (bare(size) != bare(text)) continue;
+                    *f.profile = kind;
+                    *f.text = size;
+                    return true;
+                }
+            }
             return false;
     }
     return false;
@@ -583,6 +592,10 @@ std::vector<std::unique_ptr<SteelStudy>> steelStudies() {
     return all;
 }
 
+namespace machine {
+void addMachineTexts(std::vector<const char*>& names, std::vector<const char*>& notes);  // StudyMachine.cpp
+}
+
 namespace {
 struct Texts {
     std::vector<const char*> names, notes;
@@ -594,6 +607,7 @@ const Texts& texts() {
         addPartNotes(out.notes);
         addHallNames(out.names, out.notes);
         addModelNames(out.names, out.notes);
+        machine::addMachineTexts(out.names, out.notes);
         return out;
     }();
     return all;

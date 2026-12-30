@@ -2068,16 +2068,38 @@ Shape threadGroove(Kernel& kernel, const std::array<double, 3>& origin, const st
     } else {
         outline = {{outer + over, -half}, {outer - deep, 0.0}, {outer + over, half}};
     }
-    const Shape groove = kernel.helix(outline, origin, axis, side, pitch, -pitch, length);
-    const Shape cut = groove.isNull() ? Shape{} : kernel.cut(body, groove);
-    // A cut that went wrong shows in the volume: it must take a little away.
-    if (cut.isNull() || kernel.volume(cut) >= kernel.volume(body) || kernel.volume(cut) <= 0.0) {
-        return {};
+    const double whole = kernel.volume(body);
+    const std::array<double, 3> across = {axis[1] * side[2] - axis[2] * side[1], axis[2] * side[0] - axis[0] * side[2], axis[0] * side[1] - axis[1] * side[0]};
+    // Started a little further round when the cut goes wrong: another start keeps the groove's seam
+    // clear of the edges it met.
+    const int pieces = kernel.solids(body);
+    Shape best, bestGroove;
+    for (const double turn : {0.0, 1.1, 2.3, 4.0}) {
+        const double c = std::cos(turn), s = std::sin(turn);
+        const std::array<double, 3> from = {side[0] * c + across[0] * s, side[1] * c + across[1] * s, side[2] * c + across[2] * s};
+        const Shape groove = kernel.helix(outline, origin, axis, from, pitch, -pitch, length);
+        const Shape cut = groove.isNull() ? Shape{} : kernel.cut(body, groove);
+        if (cut.isNull()) {
+            continue;
+        }
+        // A cut that went wrong shows in the volume: it takes something away, and no more than the groove.
+        const double left = kernel.volume(cut);
+        if (left <= 0.0 || left >= whole || whole - left > 1.02 * std::abs(kernel.volume(groove))) {
+            continue;
+        }
+        // One that leaves crumbs behind only stands when no other start does better.
+        const bool clean = kernel.solids(cut) <= pieces;
+        if (clean || best.isNull()) {
+            best = cut, bestGroove = groove;
+        }
+        if (clean) {
+            break;
+        }
     }
-    if (cutAway != nullptr) {
-        cutAway->push_back(groove);
+    if (!best.isNull() && cutAway != nullptr) {
+        cutAway->push_back(bestGroove);
     }
-    return cut;
+    return best;
 }
 
 std::array<double, 3> inPlane(const core::SketchFrame& plane, const core::Point2& v) {
@@ -3746,6 +3768,37 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             const double length = param(feature, kParamDepth, 0.0);
             const std::vector<core::FeatureId> placed = sketchesOf(feature);
             const core::Feature* sketchFeature = placed.empty() ? nullptr : document.find(placed.front());
+            if (const double wire = param(feature, "wire", 0.0); wire > 0.0 && diameter > wire && length > 0.0 && sketchFeature != nullptr && sketchFeature->sketch) {
+                const core::Sketch& sketch = sketchOf(*sketchFeature);
+                const core::SketchFrame plane = core::frameOf(sketch);
+                const double into = (sketch.flipped ? 1.0 : -1.0) * (param(feature, kParamFlip, 0.0) != 0.0 ? -1.0 : 1.0);
+                const std::array<double, 3> axis = {into * plane.normal[0], into * plane.normal[1], into * plane.normal[2]};
+                const double turns = std::clamp(param(feature, "turns", 5.0), 0.5, 200.0);
+                const double closed = std::clamp(param(feature, "closed", 0.0), 0.0, turns / 2.0 - 0.1);
+                // The end turns rise by their own wire, the others share the rest; a quarter turn from one to the other.
+                const double low = closed > 0.0 ? 1.01 * wire : length / turns, open = (length - 2.0 * closed * low) / std::max(turns - 2.0 * closed, 1e-9);
+                std::vector<std::array<double, 2>> path = {{0.0, 0.0}};
+                const int steps = static_cast<int>(std::ceil(turns * 16.0));
+                double height = 0.0;
+                for (int i = 0; i < steps; ++i) {
+                    const double at = turns * (i + 0.5) / steps, edge = std::min(at, turns - at);
+                    const double s = closed > 0.0 ? std::clamp((edge - closed) / 0.25 + 0.5, 0.0, 1.0) : 1.0;
+                    height += (low + (open - low) * s) * turns / steps;
+                    path.push_back({2.0 * 3.14159265358979323846 * turns * (i + 1) / steps, height});
+                }
+                for (auto& p : path) p[1] *= length / height;
+                if (!document.isActive(sketchFeature->id)) {
+                    fail("its sketch is suppressed or rolled back");
+                } else if (sketch.circles.empty()) {
+                    fail("the sketch has no circle to mark the axis of the thread");
+                } else if (const Shape made = kernel.coil(plane.point(sketch.circles.front().center), axis, plane.x, diameter / 2.0, wire, path); made.isNull()) {
+                    fail(kernel.isExact() ? "the kernel could not wind the wire" : noKernel);
+                } else {
+                    result.shape = result.shape.isNull() ? made : kernel.fuse(result.shape, made);
+                    tools[feature.id].push_back({made, false});
+                }
+                continue;
+            }
             if (diameter <= 0.0 || pitch <= 0.0 || length <= 0.0) {
                 fail("needs a positive 'diameter', 'pitch' and 'depth'");
             } else if (sketchFeature == nullptr || !sketchFeature->sketch) {

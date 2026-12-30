@@ -45,6 +45,27 @@ std::string writeJointModel(const core::JointModel& given, const std::string& fo
             assembly.addComponent(std::move(component));
         }
     }
+    std::vector<core::Joint> joints;
+    for (const core::JointSlide& each : model.slides) {
+        const auto first = [&](std::size_t part) {
+            std::size_t at = 0;
+            for (std::size_t i = 0; i < part; ++i) at += model.parts[i].places.size();
+            return at;
+        };
+        core::Joint joint = core::makeJoint(core::Joint::Type::Prismatic, assembly.components()[first(each.base)], assembly.components()[first(each.moving)], {each.point[0], each.point[1], each.point[2]}, {each.direction[0], each.direction[1], each.direction[2]});
+        joint.id = joints.size() + 1, joint.name = each.name, joint.low = 0.0, joint.high = each.travel;
+        joints.push_back(std::move(joint));
+    }
+    if (!joints.empty()) {
+        // In, out and in again.
+        std::vector<core::Pose> poses(3);
+        for (std::size_t i = 0; i < poses.size(); ++i) {
+            poses[i].id = i + 1, poses[i].name = std::to_string(i + 1), poses[i].seconds = model.slides.front().seconds, poses[i].hold = 0.3;
+            for (std::size_t j = 0; j < joints.size(); ++j) poses[i].values.push_back({joints[j].id, i == 1 ? model.slides[j].travel : 0.0});
+        }
+        assembly.setJoints(std::move(joints));
+        assembly.setPoses(std::move(poses));
+    }
     const std::string path = utf8Of(home / pathOf(model.name + ".ctrl3dasm"));
     if (!save(assembly, path, error)) return {};
     return path;

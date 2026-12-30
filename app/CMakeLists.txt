@@ -35,6 +35,7 @@ qt_add_executable(ctrl3d
   src/MainWindowBill.cpp
   src/MainWindowWeldment.cpp
     src/MainWindowSteel.cpp
+    src/MainWindowStress.cpp
   src/RosBridge.cpp
   src/VideoWriter.cpp
   src/MainWindowRack.cpp

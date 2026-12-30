@@ -288,6 +288,10 @@ private:
     void showCutList();
     void showJointCheck();  // bolts and fillet welds by EN 1993-1-8
     void showSteelStructures();  // frames, purlins, bracing, trusses... with their models
+    void showPartStress();  // the open part held and loaded at faces: stresses, movement, natural frequencies
+    void showMachineElements(const QString& first = {});  // shafts, bearings, springs, cylinders, fences, conveyors; 'first': the study's id
+    // A page for each study, its result beside it; what was open last is remembered under 'kept'.
+    void showStudies(std::vector<std::unique_ptr<ctrl3d::core::SteelStudy>> studies, const QString& title, const QString& kept, const QString& first = {});
     // What the study's structure takes and costs, with the user's own prices; saved as a workbook.
     void showSteelBill(ctrl3d::core::SteelStudy& study, QWidget* over);
     bool askMember(std::map<std::string, double>& params, std::string& words);

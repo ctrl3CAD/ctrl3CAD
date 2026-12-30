@@ -251,6 +251,10 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            sketch plane and runs into the body ("flip": the other way).
 //            "internal" = 1 cuts the thread of a hole or a nut, whose bore
 //            is the tap drill size.
+//            With "wire" it is a spring instead: a round wire of that
+//            diameter wound "turns" times at the mean diameter, "depth" from
+//            the middle of one end to the other, "closed" turns at each end
+//            lying on their neighbours.
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 //   Sketch   builds nothing; one tied to the body is brought up to date

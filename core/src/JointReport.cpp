@@ -488,6 +488,7 @@ void nameJoint(JointModel& model, const Translate& translate) {
     markBuildingKinds(model);        // by the English names
     if (!translate) return;
     for (JointModel& each : model.also) nameJoint(each, translate);
+    for (JointSlide& each : model.slides) each.name = translate ? translate(each.name.c_str()) : each.name;
     model.name = nameIn(model.name, translate);
     if (!model.drawnAs.empty()) model.drawnAs = nameIn(model.drawnAs, translate);
     model.plates = nameIn(model.plates, translate);

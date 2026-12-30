@@ -83,6 +83,11 @@ TEST_CASE("malformed and unknown requests return JSON-RPC errors") {
 TEST_CASE("tools/list describes every tool with a schema") {
     Server server;
     const json tools = rpc(server, "tools/list")["result"]["tools"];
+    std::set<std::string> names;
+    for (const json& tool : tools) {
+        INFO(tool["name"]);
+        CHECK(names.insert(tool["name"].get<std::string>()).second);  // a second one would hide behind the first
+    }
     REQUIRE(tools.size() >= 10);
     for (const json& tool : tools) {
         CHECK(tool["name"].is_string());
@@ -680,7 +685,7 @@ TEST_CASE("the pieces of a welded frame through the server") {
 TEST_CASE("the toolbox through the server: list, part, standard") {
     Server server;
     const json list = call(server, "toolbox_list");
-    REQUIRE(list["kinds"].size() == 45);
+    REQUIRE(list["kinds"].size() == 90);
     CHECK(list["kinds"][0]["kind"] == "hex_bolt");
     const json washer = call(server, "toolbox_part", {{"kind", "washer"}, {"size", "M8"}, {"standard", "din"}});
     CHECK(washer["document"]["name"] == "DIN 125 - M8");

@@ -2016,6 +2016,14 @@ void Viewport::pick(const QPointF& pos, bool add) {
     invalidate();
 }
 
+void Viewport::selectFaces(const std::vector<int>& faces) {
+    clearSelection();
+    m_moreFaces.assign(faces.begin(), faces.empty() ? faces.end() : faces.end() - 1);
+    m_selectedFace = faces.empty() ? -1 : faces.back();
+    invalidate();
+    emit selectionChanged();
+}
+
 void Viewport::clearSelection() {
     if (m_selectedFace >= 0 || !m_selectedEdges.empty() || !m_moreFaces.empty()) {
         m_selectedFace = -1;

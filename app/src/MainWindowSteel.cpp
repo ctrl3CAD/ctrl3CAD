@@ -18,6 +18,7 @@
 #include <QFormLayout>
 #include <QInputDialog>
 #include <QLabel>
+#include <QListWidget>
 #include <QLocale>
 #include <QMessageBox>
 #include <QPainter>
@@ -30,6 +31,7 @@
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
@@ -39,6 +41,7 @@
 
 #include <cmath>
 
+#include "LibraryWindow.h"
 #include "Theme.h"
 #include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/geom/IfcExport.h"
@@ -48,6 +51,7 @@
 #include "ctrl3d/geom/NcExport.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/JointFiles.h"
+#include "ctrl3d/io/Packages.h"
 
 namespace core = ctrl3d::core;
 namespace geom = ctrl3d::geom;
@@ -56,6 +60,14 @@ namespace {
 
 std::string inWindow(const char* text) { return QApplication::translate("Joint", text).toStdString(); }
 QString words(const char* text) { return QApplication::translate("Joint", text); }
+
+// A kind of the toolbox as the task pane names it.
+QString toolboxName(core::ToolboxKind kind) {
+    for (const core::ToolboxEntry& each : core::toolboxKinds()) {
+        if (each.kind == kind) return QCoreApplication::translate("Toolbox", each.name);
+    }
+    return {};
+}
 
 // The picture as the report has it, for the window.
 QImage pictureOf(const core::ReportFigure& figure, int wide) {
@@ -145,13 +157,23 @@ struct Page {
 
 }  // namespace
 
-void MainWindow::showSteelStructures() {
+void MainWindow::showSteelStructures() { showStudies(core::steelStudies(), tr("Steel Structures"), QStringLiteral("steel")); }
+void MainWindow::showMachineElements(const QString& first) { showStudies(core::machineStudies(), tr("Machine Elements"), QStringLiteral("machine"), first); }
+
+void MainWindow::showStudies(std::vector<std::unique_ptr<core::SteelStudy>> studies, const QString& title, const QString& kept, const QString& first) {
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Steel Structures"));
+    dialog.setWindowTitle(title);
     auto* layout = new QVBoxLayout(&dialog);
     auto* tabs = new QTabWidget(&dialog);
-    layout->addWidget(tabs);
-    const auto studies = core::steelStudies();
+    // Many of them stand in a list beside the page, not over it.
+    const bool machine = kept == QStringLiteral("machine");
+    auto* names = new QListWidget(&dialog);
+    names->setVisible(machine);
+    tabs->tabBar()->setVisible(!machine);
+    auto* beside = new QHBoxLayout;
+    beside->addWidget(names);
+    beside->addWidget(tabs, 1);
+    layout->addLayout(beside, 1);
     std::vector<Page> pages(studies.size());
     QTimer wait;
     wait.setSingleShot(true);
@@ -168,6 +190,7 @@ void MainWindow::showSteelStructures() {
     for (std::size_t i = 0; i < studies.size(); ++i) {
         Page& page = pages[i];
         page.study = studies[i].get();
+        if (page.study->takesDrives()) page.study->useDrives([] { return ctrl3d::io::driveCatalogue(LibraryWindow::folder().toStdString()); });
         page.fields = page.study->fields();
         auto* split = new QSplitter(tabs);
         auto* scroll = new QScrollArea(split);
@@ -256,7 +279,7 @@ void MainWindow::showSteelStructures() {
                                              : each == Tool::ZPurlin ? tr("Z, cold-formed") : each == Tool::CPurlin ? tr("C, cold-formed")
                                              : each == Tool::EqualAngle ? tr("L equal") : each == Tool::UnequalAngle ? tr("L unequal") : each == Tool::SquareTube ? tr("Square tube")
                                              : each == Tool::RectTube ? tr("Rectangular tube") : each == Tool::HotSquareTube ? tr("Square tube, hot finished")
-                                             : each == Tool::HotRectTube ? tr("Rectangular tube, hot finished") : each == Tool::RoundTube ? tr("Round tube") : tr("Flat bar");
+                                             : each == Tool::HotRectTube ? tr("Rectangular tube, hot finished") : each == Tool::RoundTube ? tr("Round tube") : each == Tool::FlatBar ? tr("Flat bar") : toolboxName(each);
                         kind->addItem(name, static_cast<int>(each));
                     }
                     lay->addWidget(kind);
@@ -298,7 +321,10 @@ void MainWindow::showSteelStructures() {
         scroll->setMinimumWidth(std::min(body->sizeHint().width() + scroll->verticalScrollBar()->sizeHint().width() + 8, 700));
         page.out->setMinimumWidth(480);
         tabs->addTab(split, words(page.study->title()));
+        names->addItem(words(page.study->title()));
     }
+    names->setFixedWidth(names->sizeHintForColumn(0) + 28);
+    connect(names, &QListWidget::currentRowChanged, tabs, &QTabWidget::setCurrentIndex);
     const auto current = [&]() -> Page& { return pages[static_cast<std::size_t>(tabs->currentIndex())]; };
     const auto refresh = [&] {
         Page& page = current();
@@ -311,7 +337,7 @@ void MainWindow::showSteelStructures() {
         page.out->verticalScrollBar()->setValue(was);
         design.setVisible(page.study->canDesign());
         model.setVisible(page.study->hasModel());
-        withNc->setVisible(page.study->hasModel());
+        withNc->setVisible(page.study->hasModel() && !machine);
         model.setEnabled(page.report.has_value());
         bill.setVisible(page.study->hasModel());
         bill.setEnabled(page.report.has_value());
@@ -452,7 +478,7 @@ void MainWindow::showSteelStructures() {
         const bool ok = ctrl3d::io::save(drawing, madeDrawing.toStdString(), error);
         std::optional<geom::NcJob> job;
         const std::string ncFolder = made.left(made.size() - static_cast<int>(qstrlen(".ctrl3dasm"))).toStdString() + " - NC";
-        if (withNc->isChecked()) job = geom::ncJob(*m_kernel, *joint);
+        if (withNc->isChecked() && !machine) job = geom::ncJob(*m_kernel, *joint);
         const bool filed = !job || !geom::writeNc(*job, ncFolder, error).empty();
         QApplication::restoreOverrideCursor();
         if (!ok) {
@@ -467,10 +493,15 @@ void MainWindow::showSteelStructures() {
     layout->addWidget(buttons);
     const QRect room = screen() != nullptr ? screen()->availableGeometry() : QRect(0, 0, 1280, 900);
     dialog.resize(std::min(1240, room.width() - 60), std::min(860, room.height() - 80));
-    tabs->setCurrentIndex(std::clamp(settings.value(QStringLiteral("steel/page"), 0).toInt(), 0, tabs->count() - 1));
+    int page = std::clamp(settings.value(kept + QStringLiteral("/page"), 0).toInt(), 0, tabs->count() - 1);
+    for (std::size_t i = 0; i < pages.size(); ++i) {
+        if (first == QLatin1String(pages[i].study->id())) page = static_cast<int>(i);
+    }
+    tabs->setCurrentIndex(page);
+    names->setCurrentRow(page);
     QTimer::singleShot(0, &dialog, put);  // when the page knows how wide it is
     dialog.exec();
-    settings.setValue(QStringLiteral("steel/page"), tabs->currentIndex());
+    settings.setValue(kept + QStringLiteral("/page"), tabs->currentIndex());
     settings.setValue(QStringLiteral("steel/nc"), withNc->isChecked());
     // The buttons live here, not in the dialog.
     for (QPushButton* each : {&design, &model, &save, &bill, &statics}) each->setParent(nullptr);

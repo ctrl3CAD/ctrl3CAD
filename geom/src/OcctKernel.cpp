@@ -966,6 +966,64 @@ public:
         }
     }
 
+    Shape coil(const std::array<double, 3>& origin, const std::array<double, 3>& axis, const std::array<double, 3>& side,
+               double radius, double wire, const std::vector<std::array<double, 2>>& path) override {
+        if (path.size() < 3 || radius <= wire / 2.0 || wire <= 0.0) {
+            return {};
+        }
+        try {
+            const gp_Dir up(axis[0], axis[1], axis[2]), out(side[0], side[1], side[2]);
+            const gp_Pnt start(origin[0], origin[1], origin[2]);
+            const Handle(Geom_CylindricalSurface) wall = new Geom_CylindricalSurface(gp_Ax3(start, up, out), radius);
+            // The wire's middle, a smooth curve on the unrolled cylinder.
+            const Handle(TColgp_HArray1OfPnt2d) points = new TColgp_HArray1OfPnt2d(1, static_cast<int>(path.size()));
+            for (std::size_t i = 0; i < path.size(); ++i) points->SetValue(static_cast<int>(i) + 1, gp_Pnt2d(path[i][0], path[i][1]));
+            Geom2dAPI_Interpolate through(points, Standard_False, 1e-7);
+            through.Perform();
+            if (!through.IsDone()) {
+                return {};
+            }
+            const Handle(Geom2d_BSplineCurve) line = through.Curve();
+            BRepBuilderAPI_MakeWire spine;
+            const double turns = (path.back()[0] - path.front()[0]) / (2.0 * 3.14159265358979323846);
+            const int pieces = std::max(1, static_cast<int>(std::ceil(turns * 2.0 - 1e-9)));
+            const double first = line->FirstParameter(), last = line->LastParameter();
+            for (int i = 0; i < pieces; ++i) {
+                BRepBuilderAPI_MakeEdge edge(line, wall, first + (last - first) * i / pieces, first + (last - first) * (i + 1) / pieces);
+                if (!edge.IsDone()) {
+                    return {};
+                }
+                TopoDS_Edge each = edge.Edge();
+                BRepLib::BuildCurves3d(each);
+                spine.Add(each);
+            }
+            if (!spine.IsDone()) {
+                return {};
+            }
+            // The round section square to the wire where it starts.
+            const double du = path[1][0] - path[0][0], dv = path[1][1] - path[0][1];
+            const gp_Dir round = up.Crossed(out);
+            const gp_Vec along = gp_Vec(round) * (radius * du) + gp_Vec(up) * dv;
+            const gp_Pnt middle = start.Translated(gp_Vec(out) * radius + gp_Vec(up) * path.front()[1]);
+            const TopoDS_Wire section = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(middle, gp_Dir(along)), wire / 2.0)).Edge()).Wire();
+            BRepOffsetAPI_MakePipeShell pipe(spine.Wire());
+            pipe.SetMode(up);
+            pipe.Add(section);
+            pipe.Build();
+            if (!pipe.IsDone() || !pipe.MakeSolid()) {
+                return {};
+            }
+            TopoDS_Shape made = pipe.Shape();
+            GProp_GProps measure;
+            BRepGProp::VolumeProperties(made, measure);
+            if (measure.Mass() < 0.0) {
+                made.Reverse();
+            }
+            return wrap(made);
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
     Shape helix(const std::vector<core::Point2>& outline, const std::array<double, 3>& origin,
                 const std::array<double, 3>& axis, const std::array<double, 3>& side, double pitch,
                 double from, double to) override {

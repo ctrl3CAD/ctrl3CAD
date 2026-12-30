@@ -16,7 +16,17 @@ The **Library** panel on the right makes standard parts to size, each with a pic
 | Washers: plain, large, spring | 7089, 7093 | 125, 9021, 127 |
 | Dowel pin, parallel key | 2338, 773 | 7, 6885 |
 | Retaining rings for shafts and bores | – | 471, 472 |
-| Ball bearings of the series 60 and 62 | 15 | 625 |
+| Ball bearings of the series 60, 62 and 63 | 15 | 625 |
+| Angular contact, self-aligning, cylindrical, spherical bearings | 15 | 628, 630, 5412, 635 |
+| Tapered, thrust and needle bearings | 355, 104, 3245 | – |
+| Shaft nuts KM, tab washers MB, set collars, clamping elements, bellows couplings | – | 981, 5406, 705 |
+| Shaft seals, O-rings | 6194, 3601 | 3760, – |
+| Disc springs; compression, tension and gas springs, shock absorbers | – | 2093 |
+| Pneumatic cylinders with feet, clevises and rod ends (8139, 8140), grippers, suction cups | 15552, 21287, 6432 | – |
+| Spring, taper and split pins | 8752, 2339, 1234 | 1481, 1, 94 |
+| Index plungers, toggle clamps, clamping levers | – | – |
+| Eye bolts and nuts, grease nipples, star knobs, handwheels | – | 580, 582, 71412, 6336, 950 |
+| Handles, hinges, levelling feet, castors, rubber buffers | – | – |
 | Insert bearings UC, units UCP, UCF, UCFL, UCT (204 to 210) | – | – |
 | Steel sections | see [Steel](steel.md) | |
 | Pipes, fittings, flanges, valves | see [Plant](plant.md) | |
