@@ -884,6 +884,7 @@ StressResult partStress(const Mesh& mesh, const StressInput& in) {
         std::vector<double> part(m, 0.0), before(want, 0.0);  // 1 / factor
         std::vector<std::size_t> pressed;
         constexpr int kRounds = 24;
+        constexpr double kFar = 1000.0;  // so many times the loads is no answer about buckling any more: it yields long before
         for (int round = 0; round < kRounds; ++round) {
             std::vector<Field> Y(m, Field(dofs, 0.0));
             Field rhs(dofs);
@@ -942,11 +943,10 @@ StressResult partStress(const Mesh& mesh, const StressInput& in) {
                 change = std::max(change, std::fabs(part[pressed[j]] - before[j]) / part[pressed[j]] / (j == 0 ? 1.0 : 10.0));
                 before[j] = part[pressed[j]];
             }
-            if ((round > 2 && change < 1e-3) || (round > 8 && pressed.empty())) break;
+            if ((round > 2 && change < 1e-3) || (round > 8 && pressed.empty()) || (round > 4 && std::fabs(part[0]) * kFar < 1.0)) break;
         }
         for (const std::size_t j : pressed) {
-            // Beyond this it is no answer about buckling any more.
-            if (1.0 / part[j] > 1e5) continue;
+            if (part[j] * kFar < 1.0) continue;
             auto shape = movedOf(X[j]);
             float big = 1e-30f;
             for (std::size_t i = 0; i < points; ++i) big = std::max(big, std::hypot(shape[3 * i], shape[3 * i + 1], shape[3 * i + 2]));

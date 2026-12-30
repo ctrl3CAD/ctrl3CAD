@@ -46,7 +46,7 @@ struct StressResult {
     double mass = 0.0;                     // kg
     double cell = 0.0;                     // a brick's edge, mm
     int cells = 0, steps = 0;
-    // How many times the loads the body carries before it buckles, the least first; none: it only pulls.
+    // How many times the loads the body carries before it buckles, the least first; none: over 1000 times, or they only pull.
     std::vector<double> buckling;
     std::vector<std::vector<float>> buckled;  // the shape of each, as those below
     std::vector<double> frequencies;       // Hz
