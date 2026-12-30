@@ -6812,5 +6812,21 @@
  "Levelling foot": "Vyrovnávací noha",
  "Swivel castor": "Otočné kolečko",
  "Rubber buffer": "Pryžový doraz",
- "Clamping element %1": "Svěrný kroužek %1"
+ "Clamping element %1": "Svěrný kroužek %1",
+ "Work Out the Buckling": "Vypočítat vzpěr",
+ "The stresses, and how many times these loads the part carries before it gives way sideways": "Napětí a kolikanásobek těchto zatížení díl unese, než vybočí do strany",
+ "These loads do not make it buckle.": "Při těchto zatíženích nevybočí.",
+ "Buckling %1: at %2 times the loads": "Vybočení %1: při %2násobku zatížení",
+ "It buckles at %1 times these loads": "Vybočí při %1násobku těchto zatížení",
+ "This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.": "Platí pro rovný díl zatížený ve středu. Skutečný vybočí dřív: žádejte aspoň 3.",
+ "With guards over the points that draw in": "S kryty na místech, která vtahují",
+ "the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)": "kryty zakrývají spodek, konce a řemeny válečků; co vtáhne sám náklad mezi sebe a rám, a konec hřídele je třeba posoudit na stroji (EN 619, EN 620)",
+ "Bottom cover": "Spodní kryt",
+ "Head guard": "Kryt hlavy",
+ "Tail guard": "Kryt konce",
+ "Guard of the poly-V belts": "Kryt řemenů poly-V",
+ "Steel disc coupling, no play": "Ocelová lamelová spojka, bez vůle",
+ "two packs of discs with a spacer between them take a small offset of the shafts besides an angle": "dva pakety lamel s mezikusem snesou kromě úhlu i malé přesazení hřídelů",
+ "Disc coupling": "Lamelová spojka",
+ "the rollers beside the drive meet the screws of its bearings: a wider pitch": "válečky vedle pohonu narážejí na šrouby jeho ložisek: větší rozteč"
 }

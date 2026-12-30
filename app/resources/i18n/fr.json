@@ -6812,5 +6812,21 @@
  "Levelling foot": "Pied réglable",
  "Swivel castor": "Roulette pivotante",
  "Rubber buffer": "Butée en caoutchouc",
- "Clamping element %1": "Frette de serrage %1"
+ "Clamping element %1": "Frette de serrage %1",
+ "Work Out the Buckling": "Calculer le flambage",
+ "The stresses, and how many times these loads the part carries before it gives way sideways": "Les contraintes, et combien de fois ces charges la pièce supporte avant de céder de côté",
+ "These loads do not make it buckle.": "Ces charges ne la font pas flamber.",
+ "Buckling %1: at %2 times the loads": "Flambage %1 : à %2 fois les charges",
+ "It buckles at %1 times these loads": "Elle flambe à %1 fois ces charges",
+ "This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.": "Cela vaut pour une pièce droite chargée en son milieu. Une pièce réelle cède plus tôt : exigez au moins 3.",
+ "With guards over the points that draw in": "Avec protecteurs aux points rentrants",
+ "the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)": "les protecteurs ferment le dessous, les extrémités et les courroies des rouleaux ; ce que la charge elle-même happe entre elle et un bâti, ainsi que le bout d'arbre, est à examiner sur la machine (EN 619, EN 620)",
+ "Bottom cover": "Tôle de fond",
+ "Head guard": "Protecteur de tête",
+ "Tail guard": "Protecteur de queue",
+ "Guard of the poly-V belts": "Protecteur des courroies poly-V",
+ "Steel disc coupling, no play": "Accouplement à lamelles d'acier, sans jeu",
+ "two packs of discs with a spacer between them take a small offset of the shafts besides an angle": "deux paquets de lamelles séparés par une entretoise admettent, outre un angle, un petit décalage des arbres",
+ "Disc coupling": "Accouplement à lamelles",
+ "the rollers beside the drive meet the screws of its bearings: a wider pitch": "les rouleaux à côté de l'entraînement touchent les vis de ses roulements : un pas plus grand"
 }

@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "BearingTable.h"
+#include "StudyMachine.h"
 #include "ToolboxParts.h"
 
 namespace ctrl3d::core::toolbox {
@@ -338,6 +339,24 @@ const std::vector<Locking>& lockings() {
     return table;
 }
 
+// Steel couplings with two packs of thin discs and a spacer between them, as their makers list them: torque,
+// hub, outside over the discs, hub length, pack, whole length, thickest shaft.
+struct Discs { std::string name; double torque, hub, D, l, pack, L, bore, most; };
+const std::vector<Discs>& discCouplings() {
+    static const std::vector<Discs> table = [] {
+        std::vector<Discs> rows;
+        const double sizes[][7] = {{15, 32, 56, 20, 5, 100, 20},   {30, 40, 68, 25, 6, 110, 25},   {60, 54, 82, 40, 6, 150, 35},  {120, 58, 94, 45, 8, 170, 38},
+                                   {180, 68, 104, 45, 10, 170, 42}, {330, 78, 126, 55, 11, 206, 50}, {690, 88, 138, 55, 11, 206, 60}};
+        const double shafts[] = {10, 11, 12, 14, 15, 16, 18, 19, 20, 22, 24, 25, 28, 30, 32, 35, 38, 40, 42, 45, 48, 50, 55, 60};
+        for (const auto& s : sizes) {
+            for (const double d : shafts) {
+                if (d >= 0.45 * s[6] && d <= s[6]) rows.push_back({num(s[0]) + " Nm - " + num(d), s[0], s[1], s[2], s[3], s[4], s[5], d, s[6]});
+            }
+        }
+        return rows;
+    }();
+    return table;
+}
 struct Bellows { std::string name; double torque, D, L, bore, most, least, clamp; };  // least and largest bore, clamp length
 const std::vector<Bellows>& bellows() {
     static const std::vector<Bellows> table = [] {
@@ -739,6 +758,36 @@ const std::vector<MachineKind>& machineKinds() {
                     cutBox(part, 0.0, y0 - (side < 0 ? 1.0 : 0.0), -0.75, r + 1.0, y1 + (side > 0 ? 1.0 : 0.0), 0.75);
                     holeZ(part, x, y, screw * 0.55, -r, r);
                     holeZ(part, x, y, screw * 0.92, 0.35 * r, r);
+                }
+            });
+
+        add(K::DiscCoupling, "disc_coupling", "Disc coupling", G::ShaftParts, [] { return namesOf(discCouplings()); }, nullptr,
+            [](bool, S size, double) { return "Disc coupling " + size; },
+            [](Document& part, S size, double) {
+                const Discs& c = rowOf(discCouplings(), size);
+                look(part, "steel");
+                const double r = c.D / 2.0, h = c.hub / 2.0, half = c.L / 2.0, in = half - c.l, flange = std::max(5.0, 0.18 * c.l), sheet = std::min(0.55 * r, h - 3.0);
+                const double bolt = c.D < 60 ? 5 : c.D < 90 ? 6 : c.D < 110 ? 8 : 10, circle = (h + r) / 2.0, pack = in - c.pack;  // where a pack ends
+                // One turned body: hub with its flange, the pack, the spacer with a flange at each end.
+                std::vector<Point2> section = {{c.bore / 2.0, -half}, {h - 1.0, -half}, {h, -half + 1.0}, {h, -in - flange}, {r, -in - flange}, {r, -in}, {0.96 * r, -in}, {0.96 * r, -pack}, {r, -pack}, {r, -pack + flange}, {h, -pack + flange},
+                                               {h, pack - flange},   {r, pack - flange},   {r, pack},          {0.96 * r, pack},     {0.96 * r, in},    {r, in}, {r, in + flange}, {h, in + flange},    {h, half - 1.0}, {h - 1.0, half}, {c.bore / 2.0, half}};
+                section.push_back({c.bore / 2.0, in}), section.push_back({sheet, in}), section.push_back({sheet, -in}), section.push_back({c.bore / 2.0, -in});
+                turn(part, section);
+                // The keyways of both hubs (DIN 6885), one bolt between them.
+                if (const machine::KeySeat* key = machine::keySeat(c.bore)) {
+                    cutBox(part, 0.0, -half - 1.0, -key->b / 2.0, c.bore / 2.0 + key->t2, -in, key->b / 2.0);
+                    cutBox(part, 0.0, in, -key->b / 2.0, c.bore / 2.0 + key->t2, half + 1.0, key->b / 2.0);
+                }
+                // Four screws through each pack, by turns from the hub and from the spacer.
+                for (const double at : {-in - flange - 0.6 * bolt, -pack + flange, pack - flange - 0.6 * bolt, in + flange}) {
+                    Sketch heads = on(SketchPlane::Top, at);
+                    for (int i = 0; i < 4; ++i) {
+                        const double angle = kPi / 4.0 + i * kPi / 2.0;
+                        Sketch one = on(SketchPlane::Top, at);
+                        hexagon(one, bolt < 5.5 ? 8 : bolt < 7 ? 10 : bolt < 9 ? 13 : 16);
+                        for (const SketchLine& l : one.lines) heads.lines.push_back({{l.a.x + circle * std::cos(angle), l.a.y + circle * std::sin(angle)}, {l.b.x + circle * std::cos(angle), l.b.y + circle * std::sin(angle)}});
+                    }
+                    extrude(part, std::move(heads), 0.6 * bolt);
                 }
             });
 
@@ -1255,6 +1304,7 @@ std::vector<double> machineRow(ToolboxKind kind, const std::string& size) {
     switch (kind) {
         case K::LockingAssembly:   return find(lockings(), [](const Locking& r) { return Row{r.d, r.D, r.width, r.screw, static_cast<double>(r.count)}; });
         case K::BellowsCoupling:   return find(bellows(), [](const Bellows& r) { return Row{r.torque, r.D, r.L, r.bore, r.clamp}; });
+        case K::DiscCoupling:      return find(discCouplings(), [](const Discs& r) { return Row{r.torque, r.D, r.L, r.bore, r.l}; });
         case K::CompressionSpring: return find(coils(), [](const Coil& r) { return Row{r.wire, r.mean, r.turns, r.free}; });
         case K::ORing:             return find(oRings(), [](const Pair& r) { return Row{r.a, r.b}; });
         case K::ShockAbsorber:     return find(shocks(), [](const Shock& r) { return Row{r.d, r.stroke, r.body, r.rod}; });

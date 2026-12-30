@@ -27,7 +27,7 @@ TYPICAL = {
     "stepper_motor": "NEMA 23", "servo_motor": "60 - 400 W", "planetary_gearbox": "60 - i 5",
     "angular_bearing": "7206B", "self_aligning_bearing": "2206", "cylindrical_bearing": "NU206", "tapered_bearing": "30206",
     "spherical_bearing": "22208", "thrust_bearing": "51206", "needle_bearing": "HK2020", "shaft_nut": "5",
-    "tab_washer": "5", "shaft_collar": "25", "locking_assembly": "30 x 55", "bellows_coupling": "30 Nm - 20",
+    "tab_washer": "5", "shaft_collar": "25", "locking_assembly": "30 x 55", "bellows_coupling": "30 Nm - 20", "disc_coupling": "60 Nm - 28",
     "shaft_seal": "25 x 47 x 7", "o_ring": "30 x 4", "compression_spring": "3.2 x 25 x 5.5", "tension_spring": "2 x 16 x 20",
     "disc_spring": "31.5 x 16.3 x 1.75", "gas_spring": "8 - 18", "shock_absorber": "M20 x 1.5", "cylinder": "50",
     "compact_cylinder": "40", "mini_cylinder": "20", "cylinder_foot": "50", "cylinder_clevis": "50",

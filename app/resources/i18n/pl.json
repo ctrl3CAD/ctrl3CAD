@@ -6812,5 +6812,21 @@
  "Levelling foot": "Stopa regulowana",
  "Swivel castor": "Kółko skrętne",
  "Rubber buffer": "Odbojnik gumowy",
- "Clamping element %1": "Pierścień rozprężno-zaciskowy %1"
+ "Clamping element %1": "Pierścień rozprężno-zaciskowy %1",
+ "Work Out the Buckling": "Oblicz wyboczenie",
+ "The stresses, and how many times these loads the part carries before it gives way sideways": "Naprężenia oraz ile razy te obciążenia część wytrzyma, zanim ustąpi na bok",
+ "These loads do not make it buckle.": "Te obciążenia nie powodują wyboczenia.",
+ "Buckling %1: at %2 times the loads": "Wyboczenie %1: przy %2-krotności obciążeń",
+ "It buckles at %1 times these loads": "Wybacza się przy %1-krotności tych obciążeń",
+ "This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.": "Dotyczy to części prostej, obciążonej w środku. Rzeczywista ustąpi wcześniej: wymagaj co najmniej 3.",
+ "With guards over the points that draw in": "Z osłonami w miejscach wciągania",
+ "the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)": "osłony zamykają spód, końce i paski rolek; to, co sam ładunek wciągnie między siebie a ramę, oraz koniec wału trzeba ocenić na maszynie (EN 619, EN 620)",
+ "Bottom cover": "Osłona dolna",
+ "Head guard": "Osłona głowicy",
+ "Tail guard": "Osłona końca",
+ "Guard of the poly-V belts": "Osłona pasków poly-V",
+ "Steel disc coupling, no play": "Sprzęgło płytkowe stalowe, bezluzowe",
+ "two packs of discs with a spacer between them take a small offset of the shafts besides an angle": "dwa pakiety płytek z łącznikiem między nimi przyjmują oprócz kąta także małe przesunięcie wałów",
+ "Disc coupling": "Sprzęgło płytkowe",
+ "the rollers beside the drive meet the screws of its bearings: a wider pitch": "rolki obok napędu zawadzają o śruby jego łożysk: większa podziałka"
 }

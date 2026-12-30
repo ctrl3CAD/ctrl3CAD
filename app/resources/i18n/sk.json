@@ -6812,5 +6812,21 @@
  "Levelling foot": "Vyrovnávacia noha",
  "Swivel castor": "Otočné koliesko",
  "Rubber buffer": "Gumový doraz",
- "Clamping element %1": "Zverný krúžok %1"
+ "Clamping element %1": "Zverný krúžok %1",
+ "Work Out the Buckling": "Vypočítať vzper",
+ "The stresses, and how many times these loads the part carries before it gives way sideways": "Napätia a koľkonásobok týchto zaťažení diel unesie, kým vybočí do strany",
+ "These loads do not make it buckle.": "Pri týchto zaťaženiach nevybočí.",
+ "Buckling %1: at %2 times the loads": "Vybočenie %1: pri %2-násobku zaťažení",
+ "It buckles at %1 times these loads": "Vybočí pri %1-násobku týchto zaťažení",
+ "This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.": "Platí pre rovný diel zaťažený v strede. Skutočný vybočí skôr: žiadajte aspoň 3.",
+ "With guards over the points that draw in": "S krytmi na miestach, ktoré vťahujú",
+ "the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)": "kryty zakrývajú spodok, konce a remene valčekov; čo vtiahne sám náklad medzi seba a rám, a koniec hriadeľa treba posúdiť na stroji (EN 619, EN 620)",
+ "Bottom cover": "Spodný kryt",
+ "Head guard": "Kryt hlavy",
+ "Tail guard": "Kryt konca",
+ "Guard of the poly-V belts": "Kryt remeňov poly-V",
+ "Steel disc coupling, no play": "Oceľová lamelová spojka, bez vôle",
+ "two packs of discs with a spacer between them take a small offset of the shafts besides an angle": "dva pakety lamiel s medzikusom znesú okrem uhla aj malé presadenie hriadeľov",
+ "Disc coupling": "Lamelová spojka",
+ "the rollers beside the drive meet the screws of its bearings: a wider pitch": "valčeky vedľa pohonu narážajú na skrutky jeho ložísk: väčší rozstup"
 }

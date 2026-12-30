@@ -4776,11 +4776,12 @@ struct Server::Impl {
             "filled with a grid of brick elements, nothing has to be meshed. 'held' [face...] are the faces that cannot move; a face is its number or a point [x, y, z] on or "
             "near it. 'loads' [{faces, force [x, y, z] N spread over them, pressure N/mm² against them}]; 'gravity' [x, y, z] m/s² adds its own weight. 'material' is one of "
             "those it lists when misspelt (S235), or 'E' N/mm², 'nu', 'density' g/cm³, 'yield' N/mm². 'cells' about how many bricks (60000; more is finer and slower, compare "
-            "two for a stress at a notch). 'modes' n answers the lowest n natural frequencies instead. 'picture' (*.png) draws the stress ('show' \"stress\", \"moved\", or "
-            "\"mode 1\"...), moved 'scale' times (0: so that it shows), seen from 'yaw' and 'pitch' degrees.",
+            "two for a stress at a notch). 'modes' n answers the lowest n natural frequencies instead. 'buckling' n works out besides the stresses how many times the loads the body carries before it buckles, "
+            "the n least; an ideal, straight body: 3 or more is usual. 'picture' (*.png) draws the stress ('show' \"stress\", \"moved\", or "
+            "\"mode 1\"..., \"buckling 1\"...), moved 'scale' times (0: so that it shows), seen from 'yaw' and 'pitch' degrees.",
             objectSchema({{"held", {{"type", "array"}}}, {"loads", {{"type", "array"}, {"items", {{"type", "object"}}}}}, {"gravity", {{"type", "array"}, {"items", {{"type", "number"}}}}},
                           {"material", {{"type", "string"}}}, {"E", {{"type", "number"}}}, {"nu", {{"type", "number"}}}, {"density", {{"type", "number"}}}, {"yield", {{"type", "number"}}},
-                          {"cells", {{"type", "integer"}, {"minimum", 500}, {"maximum", 2000000}}}, {"modes", {{"type", "integer"}, {"minimum", 0}, {"maximum", 20}}},
+                          {"cells", {{"type", "integer"}, {"minimum", 500}, {"maximum", 2000000}}}, {"modes", {{"type", "integer"}, {"minimum", 0}, {"maximum", 20}}}, {"buckling", {{"type", "integer"}, {"minimum", 0}, {"maximum", 10}}},
                           {"picture", {{"type", "string"}}}, {"show", {{"type", "string"}}}, {"scale", {{"type", "number"}}}, {"yaw", {{"type", "number"}}}, {"pitch", {{"type", "number"}}}},
                          {"held"}),
             [this](const json& args) {
@@ -4790,6 +4791,7 @@ struct Server::Impl {
                 geom::StressInput in;
                 in.cells = args.value("cells", 60000);
                 in.modes = args.value("modes", 0);
+                in.buckles = in.modes > 0 ? 0 : args.value("buckling", 0);
                 const geom::Mesh plain = kernel->tessellate(built.shape), mesh = geom::stressMesh(plain, in.cells);
                 const std::uint32_t faces = plain.triangleFace.empty() ? 0 : *std::max_element(plain.triangleFace.begin(), plain.triangleFace.end()) + 1;
                 const auto vec = [](const json& v, const char* what) {
@@ -4842,6 +4844,10 @@ struct Server::Impl {
                     out["largest_stress"] = {{"value", round(r.worst, 100)}, {"at", place(r.worstAt)}};
                     out["largest_stress_away_from_held"] = {{"value", round(r.worstAway, 100)}, {"at", place(r.worstAwayAt)}};
                     out["yield"] = yield;
+                    if (in.buckles > 0) {
+                        out["buckling"] = json::array();  // empty: these loads do not make it buckle
+                        for (const double f : r.buckling) out["buckling"].push_back(round(f, 1000));
+                    }
                     out["safety"] = round(yield / std::max(r.worst, 1e-9), 100);
                     out["largest_movement"] = {{"mm", round(r.largest, 1e5)}, {"at", place(r.largestAt)}};
                     out["reaction_n"] = place({-r.applied[0], -r.applied[1], -r.applied[2]});
@@ -4860,19 +4866,23 @@ struct Server::Impl {
                         const int mode = show.rfind("mode ", 0) == 0 ? std::atoi(show.c_str() + 5) : 1;
                         if (mode < 1 || mode > static_cast<int>(r.shapes.size())) throw ParamError("'show' must be \"mode 1\" to \"mode " + std::to_string(r.shapes.size()) + "\"");
                         moved = r.shapes[static_cast<std::size_t>(mode - 1)], values = lengths(moved), top = 1.0;
+                    } else if (show.rfind("buckling", 0) == 0) {
+                        const int which = show.size() > 9 ? std::atoi(show.c_str() + 9) : 1;
+                        if (which < 1 || which > static_cast<int>(r.buckled.size())) throw ParamError(r.buckled.empty() ? "there is no shape of buckling: ask for 'buckling', and with loads that press" : "'show' must be \"buckling 1\" to \"buckling " + std::to_string(r.buckled.size()) + "\"");
+                        moved = r.buckled[static_cast<std::size_t>(which - 1)], values = lengths(moved), top = 1.0;
                     } else if (show == "moved") {
                         values = lengths(moved), top = r.largest;
                     } else if (show == "stress") {
                         values = r.stress, top = r.worst;
                     } else {
-                        throw ParamError("'show' is \"stress\", \"moved\" or \"mode 1\"...");
+                        throw ParamError("'show' is \"stress\", \"moved\", \"mode 1\"... or \"buckling 1\"...");
                     }
                     double scale = args.value("scale", 0.0);
                     if (scale <= 0.0) {
                         // A twentieth of the part's size.
                         std::array<float, 3> low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
                         for (std::size_t i = 0; i < mesh.positions.size(); ++i) low[i % 3] = std::min(low[i % 3], mesh.positions[i]), high[i % 3] = std::max(high[i % 3], mesh.positions[i]);
-                        scale = 0.05 * std::hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / (in.modes > 0 ? 1.0 : std::max(r.largest, 1e-12));
+                        scale = 0.05 * std::hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / (in.modes > 0 || show.rfind("buckling", 0) == 0 ? 1.0 : std::max(r.largest, 1e-12));
                     }
                     geom::StressView view;
                     view.yaw = args.value("yaw", 35.0), view.pitch = args.value("pitch", 25.0);

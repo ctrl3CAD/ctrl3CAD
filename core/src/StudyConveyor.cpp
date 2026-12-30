@@ -42,6 +42,9 @@ const Block* blockOf(double shaft) {
     return nullptr;
 }
 
+double earsOf(const Block& block) { return block.size == std::string("204") ? 90 : block.size == std::string("205") ? 99 : block.size == std::string("206") ? 117 : block.size == std::string("207") ? 130 : block.size == std::string("208") ? 144 : block.size == std::string("209") ? 148 : 157; }  // from bolt to bolt
+double earThread(double shaft) { return shaft < 28 ? 10 : shaft < 33 ? 14 : shaft < 45 ? 14 : 16; }
+
 constexpr double kWeb = 3.0, kFlange = 25.0, kSide = 40.0, kLeg = 50.0;  // the side channel's sheet and flanges; from the belt's edge to the channel; the legs' tube
 
 struct Motor {
@@ -59,6 +62,7 @@ public:
     double piece = 10, pieces = 3, pieceLong = 400, speed = 0.3;
     double friction = 0.33, drum = 80, shaft = 25, application = 1.2, hours = 20000;
     int band = 1, legs = 0;
+    bool guards = true;
     double roller = 50, pitch = 100;
     int teeth = 8;
     double chainPitch = 63;
@@ -76,6 +80,7 @@ public:
             .number("width", FIELD("Width that carries"), width, "mm", 100, 2000, 0)
             .number("height", FIELD("Height of the load over the floor, at the tail"), height, "mm", 250, 3000, 0)
             .number("slope", FIELD("Slope, the head higher"), slope, "°", 0, 30, 1)
+            .flag("guards", FIELD("With guards over the points that draw in"), guards)
             .whole("legs", FIELD("Pairs of legs (0: as many as it needs)"), legs, 0, 20)
             .group(FIELD("Load"))
             .number("piece", FIELD("Mass of a piece"), piece, "kg", 0, 5000, 2)
@@ -117,6 +122,15 @@ public:
     };
 
     int rollerCount() const { return static_cast<int>(std::floor(length / pitch + 1e-9)) + 1; }
+    // The rollers run close to the channel, where the nuts of the drive's bearings are.
+    bool bearingsMeetRollers() const {
+        const Block* block = blockOf(shaft);
+        if (block == nullptr) return false;
+        const double screw = earsOf(*block) / 2.0, room = roller / 2.0 + (earThread(shaft) < 11 ? 9.3 : earThread(shaft) < 15 ? 12.2 : 13.9) + 1.0;
+        for (int k = 1; k < 4; ++k)
+            if (std::fabs(k * pitch - screw) < room) return true;
+        return false;
+    }
     double wheelDiameter() const {
         if (kind == 0) return drum + bands()[static_cast<std::size_t>(band)].thick;
         if (kind == 1) return roller;
@@ -157,6 +171,10 @@ public:
             o.radial = o.tight + o.slack;
         } else if (kind == 1) {
             o.rollers = rollerCount();
+            if (bearingsMeetRollers()) {
+                o.why = FIELD("the rollers beside the drive meet the screws of its bearings: a wider pitch");
+                return o;
+            }
             const double each = kPi / 4.0 * (roller * roller - (roller - 3.0) * (roller - 3.0)) * (width + 10.0) * 7.85e-6 + 0.3;
             o.pull = 1.1 * ((press + each * o.rollers * g) * 0.05 + lift) * 1.25 + 5.0;  // the poly-V belts take a fifth of it
             const int under = std::max(1, static_cast<int>(std::floor(pieceLong / pitch)));
@@ -241,6 +259,7 @@ public:
             pitch = std::clamp(std::floor(pieceLong / 3.0 / 5.0) * 5.0, roller + 10.0, 300.0);
             for (const double each : {50.0, 60.0, 80.0, 89.0}) {
                 roller = each, pitch = std::max(pitch, roller + 10.0);
+                while (bearingsMeetRollers() && pitch < 300.0) pitch += 5.0;
                 const Out o = work();
                 if (o.rollerLoad <= o.rollerMay) break;
             }
@@ -259,6 +278,7 @@ public:
             for (const Block& each : blocks()) {
                 shaft = each.d;
                 if (kind == 1 && shaft > roller - 15.0) break;
+                while (kind == 1 && bearingsMeetRollers() && pitch < 300.0) pitch += 5.0;
                 // Of the drums the smallest that is thick enough, then thicker ones: slower, longer for the bearings.
                 std::vector<double> drums = {drum};
                 if (kind == 0) {
@@ -341,7 +361,8 @@ public:
             notes.push_back(known().empty() ? FIELD("install a maker's geared motors from the library to have one chosen and modelled: right-angle, hollow shaft")
                                             : FIELD("none of the installed geared motors has this bore, speed and torque: another shaft or drum"));
         }
-        notes.push_back(FIELD("the points where a belt, a chain or a roller draws in need guards (EN 619, EN 620, ISO 13857)"));
+        notes.push_back(guards ? FIELD("the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)")
+                               : FIELD("the points where a belt, a chain or a roller draws in need guards (EN 619, EN 620, ISO 13857)"));
         if (kind != 1) notes.push_back(FIELD("the shaft's stress is held to 60 N/mm²: S355 or C45 turning under a steady load; work out more under Shaft"));
         done(out, tr, translate, checks.worst, notes);
         return out;
@@ -468,8 +489,7 @@ public:
             for (int i = 0; i < n; ++i) backs.push_back(besideLegs(length * (i + 0.5) / n + 13.0));
             for (const double x : backs) webHoles.push_back({x, backY, 9.0});
         }
-        const double ear = block.size == std::string("204") ? 90 : block.size == std::string("205") ? 99 : block.size == std::string("206") ? 117 : block.size == std::string("207") ? 130 : block.size == std::string("208") ? 144 : block.size == std::string("209") ? 148 : 157;
-        const double earBolt = shaft < 28 ? 10 : shaft < 33 ? 14 : shaft < 45 ? 14 : 16;
+        const double ear = earsOf(block), earBolt = earThread(shaft);
         const std::string earSize = earBolt == 10 ? "M10" : earBolt == 14 ? "M14" : "M16";
         std::vector<double> bearingAt = rolls ? std::vector<double>{drive} : std::vector<double>{tailX, length};
         for (const double x : bearingAt) {
@@ -488,6 +508,48 @@ public:
                 if (std::fabs(x - drive) < 1e-6) continue;
                 rollerAt.push_back(x);
                 webHoles.push_back({x, axis, 9.0});
+            }
+        }
+        // Where the guards are screwed on: the underside in lengths a sheet comes in, the ends, the rollers' belts.
+        const double sheet = 1.5, from = -reach, whole = length + 2.0 * reach;
+        const int covers = std::max(1, static_cast<int>(std::ceil(whole / 2000.0)));
+        const double coverLong = whole / covers;
+        std::vector<double> coverAt;  // screws of one length of the underside, from its middle
+        std::vector<double> stripAt;  // screws of the strip over the belts of the rollers, along the channel
+        if (guards) {
+            // The same in every length: they keep clear of all ties, and of the tabs of the ends.
+            const auto clear = [&](double u) {
+                for (int i = 0; i < covers; ++i) {
+                    const double x = from + coverLong * (i + 0.5) + u;
+                    for (const double t : ties)
+                        if (std::fabs(x - t) < 25.0) return false;
+                    if (!rolls && (x < from + 34.0 || x > from + whole - 34.0)) return false;
+                    for (const double leg : places)
+                        if (std::fabs(x - leg) < 20.0) return false;
+                }
+                return true;
+            };
+            const int n = std::max(2, static_cast<int>(std::ceil(coverLong / 600.0)) + 1);
+            for (int i = 0; i < n; ++i) {
+                const double wished = -coverLong / 2.0 + 25.0 + (coverLong - 50.0) * i / (n - 1);
+                for (int step = 0; step < 60; ++step) {
+                    const double u = wished + (step % 2 ? 1.0 : -1.0) * ((step + 1) / 2) * 5.0;
+                    if (std::fabs(u) > coverLong / 2.0 - 12.0 || !clear(u) || (!coverAt.empty() && u - coverAt.back() < 30.0)) continue;
+                    coverAt.push_back(u);
+                    break;
+                }
+            }
+            if (rolls) {
+                double last = -1e9;
+                for (int i = 0; i + 1 < rollerCount(); ++i) {
+                    const double x = pitch * (i + 0.5);
+                    const bool leg = std::any_of(places.begin(), places.end(), [&](double at) { return std::fabs(x - at) < kLeg / 2.0 + 16.0; });
+                    if (leg || std::fabs(x - drive) < block.ears / 2.0 + 18.0 || (x - last < 400.0 && i + 2 < rollerCount())) continue;
+                    stripAt.push_back(x), last = x;
+                }
+            } else {
+                for (const double x : {from + 10.0, from + whole - 10.0})
+                    for (const double y : {bottom + 14.0, bottom + 36.0}) webHoles.push_back({x, y, 7.0});
             }
         }
         const bool stud = o.motor.has_value();
@@ -515,6 +577,18 @@ public:
                 toolbox::slot(slots, tailX - ear / 2.0, axis, earBolt + 1.0, earBolt + 1.0 + way);
                 toolbox::slot(slots, tailX + ear / 2.0, axis, earBolt + 1.0, earBolt + 1.0 + way);
                 toolbox::addFeature(channel.part, FeatureType::Cut, toolbox::addSketch(channel.part, std::move(slots)), {{"depth", kWeb}});
+            }
+            if (guards) {
+                Sketch under = parts::level(bottom + kWeb);
+                for (int i = 0; i < covers; ++i)
+                    for (const double u : coverAt) under.circles.push_back({{side * (web - 12.5), from + coverLong * (i + 0.5) + u}, 3.5});
+                toolbox::addFeature(channel.part, FeatureType::Cut, toolbox::addSketch(channel.part, std::move(under)), {{"depth", kWeb}});
+                if (side < 0 && !stripAt.empty()) {
+                    // Tapped: no room for nuts between the rollers.
+                    Sketch into = parts::at({0, 0, -outside}, {1, 0, 0}, {0, -1, 0});
+                    for (const double x : stripAt) into.circles.push_back({{x, -axis}, 3.0});
+                    toolbox::addFeature(channel.part, FeatureType::Hole, toolbox::addSketch(channel.part, std::move(into)), {{"diameter", 6.0}, {"pitch", 1.0}, {"depth", kWeb}, {"through", 1.0}});
+                }
             }
             put(std::move(channel), {Transform{}}, 0xFFC9CDD2);
         }
@@ -691,6 +765,97 @@ public:
                 put(std::move(rail), {shift(0, 0, z), shift(0, 0, -z)}, 0xFFE8E6DE);
             }
         }
+        if (guards) {
+            const std::uint32_t yellow = 0xFFE3B23C;
+            JointPart cover = fresh(FIELD("Bottom cover"));
+            Sketch flat = parts::level(bottom - sheet);
+            parts::rectangle(flat, -outside, -coverLong / 2.0 + 0.5, outside, coverLong / 2.0 - 0.5);
+            for (const double u : coverAt)
+                for (const double z : {web - 12.5, 12.5 - web}) flat.circles.push_back({{z, u}, 3.5});
+            parts::extrude(cover.part, std::move(flat), sheet, "Sheet");
+            std::vector<Transform> at;
+            for (int i = 0; i < covers; ++i) {
+                const double x = from + coverLong * (i + 0.5);
+                at.push_back(shift(x, 0, 0));
+                for (const double u : coverAt)
+                    for (const double z : {web - 12.5, 12.5 - web}) {
+                        // Its head below, the nut on the channel's flange.
+                        const Transform head = parts::along({x + u, bottom - sheet, z}, {0, -1, 0});
+                        bolts["M6 12"].push_back(stood(head));
+                        nuts["M6"].push_back(stood(head) * nutUnder(12.0, kWeb + sheet, 1.0));
+                    }
+            }
+            put(std::move(cover), at, yellow);
+            if (!rolls) {
+                // Over each end: a sheet before the channels, its top bent in as near to the belt as a finger is thick.
+                const double way = std::min(std::max(10.0, std::ceil(length / 200.0)) * 2.0, ear / 2.0 - (earBolt + 1.0) / 2.0 - (shaft + 16.0) / 2.0 - 3.0) / 2.0;
+                const double lip = belt ? top : -6.0 - sheet, side_ = belt ? outside : web - 0.5;
+                const double round = belt ? R + thick : R + over + 2.0, rise = lip - axis;
+                const double out_ = std::fabs(rise) < round ? std::sqrt(round * round - rise * rise) : 0.0;
+                for (const bool head : {true, false}) {
+                    const double gap = 5.0 + (head ? 0.0 : way), wheelX = head ? length : tailX, endX = head ? length + reach : -reach, s = head ? 1.0 : -1.0;
+                    JointPart hood = fresh(head ? FIELD("Head guard") : FIELD("Tail guard"));
+                    Sketch front = parts::at({endX + (head ? 0.0 : -sheet), 0, 0}, {0, 1, 0}, {0, 0, 1});
+                    parts::rectangle(front, bottom - sheet, -outside, lip + sheet, outside);
+                    parts::extrude(hood.part, std::move(front), sheet, "Sheet");
+                    Sketch over_ = parts::level(lip);
+                    if (belt) {
+                        const double in = wheelX + s * (out_ + gap);
+                        parts::rectangle(over_, -side_, std::min(in, endX), side_, std::max(in, endX));
+                    } else {
+                        // A comb between the strands, far enough over the wheels that nothing reaches where the chain meets them.
+                        const double in = wheelX - s * (R + 15.0), z = width / 2.0 - 0.15 * width, slot = (link != nullptr ? std::max(link->width[0], link->over + 4.0 * link->outerThick) : 40.0) / 2.0 + 6.0;
+                        const double far = wheelX + s * (out_ + gap);
+                        parts::rectangle(over_, -side_, std::min(far, endX), side_, std::max(far, endX));
+                        parts::extrude(hood.part, std::move(over_), sheet, "Lip");
+                        for (const auto& [z0, z1] : {std::pair{-side_, -z - slot}, std::pair{-z + slot, z - slot}, std::pair{z + slot, side_}}) {
+                            if (z1 - z0 < 8.0) continue;
+                            Sketch tooth = parts::level(lip);
+                            parts::rectangle(tooth, z0, std::min(in, far), z1, std::max(in, far));
+                            parts::extrude(hood.part, std::move(tooth), sheet, "Tooth");
+                        }
+                    }
+                    if (belt) parts::extrude(hood.part, std::move(over_), sheet, "Lip");
+                    // A tab inside each channel, screwed from outside.
+                    for (const double z : {1.0, -1.0}) {
+                        Sketch tab = parts::at({0, 0, z > 0 ? web - sheet : -web}, {1, 0, 0}, {0, 1, 0});
+                        parts::rectangle(tab, std::min(endX, endX - s * 20.0), bottom + 6.0, std::max(endX, endX - s * 20.0), bottom + 46.0);
+                        for (const double y : {bottom + 14.0, bottom + 36.0}) {
+                            tab.circles.push_back({{endX - s * 10.0, y}, 3.5});
+                            bolt("M6", endX - s * 10.0, y, z * outside, kWeb + sheet, z > 0);
+                        }
+                        parts::extrude(hood.part, std::move(tab), sheet, "Tab");
+                    }
+                    put(std::move(hood), {Transform{}}, yellow);
+                }
+            } else {
+                // Over the poly-V belts: an angle on the channel they run beside, cut out round what stands on it.
+                JointPart strip = fresh(FIELD("Guard of the poly-V belts"));
+                const double low = axis - 12.0, high = 4.0, x0 = -R - 12.0, x1 = pitch * (rollerCount() - 1) + R + 12.0;
+                Sketch top_ = parts::level(high);
+                parts::rectangle(top_, -outside - sheet, x0, 36.0 - web, x1);
+                parts::extrude(strip.part, std::move(top_), sheet, "Lip");
+                Sketch skirt = parts::at({0, 0, -outside - sheet}, {1, 0, 0}, {0, 1, 0});
+                parts::rectangle(skirt, x0, low, x1, high);
+                for (const double x : stripAt) skirt.circles.push_back({{x, axis}, 3.5}), screw("M6", 12, x, axis, -outside - sheet, false, sheet);
+                parts::extrude(strip.part, std::move(skirt), sheet, "Skirt");
+                Sketch gaps = parts::at({0, 0, -outside}, {1, 0, 0}, {0, 1, 0});
+                const auto cut = [&](double x, double half_, double to) {
+                    if (to > low) parts::rectangle(gaps, std::max(x - half_, x0 - 1.0), low - 1.0, std::min(x + half_, x1 + 1.0), to);
+                };
+                for (const double x : rollerAt)
+                    if (std::fabs(x - drive) > block.ears / 2.0 + 8.0) cut(x, 10.0, axis + 10.0);
+                const double legTop = boltY + 45.0 + 6.0 + (kLeg / 2.0) * std::tan(a) + 45.0 * (1.0 / std::cos(a) - 1.0);
+                cut(drive, block.ears / 2.0 + 8.0, high + 2.0 * sheet);  // the unit stands higher than the channel
+                Sketch more = parts::at({0, 0, -outside}, {1, 0, 0}, {0, 1, 0});
+                toolbox::addFeature(strip.part, FeatureType::Cut, toolbox::addSketch(strip.part, std::move(gaps)), {{"depth", sheet}});
+                if (legTop > low) {
+                    for (const double x : places) parts::rectangle(more, x - kLeg / 2.0 - 8.0, low - 1.0, x + kLeg / 2.0 + 8.0, legTop);
+                    toolbox::addFeature(strip.part, FeatureType::Cut, toolbox::addSketch(strip.part, std::move(more)), {{"depth", sheet}});
+                }
+                put(std::move(strip), {Transform{}}, yellow);
+            }
+        }
         // The ties, screwed on from outside.
         {
             JointPart tie = fresh(FIELD("Cross tie"));
@@ -810,7 +975,8 @@ public:
             put(std::move(bush), {shift(armX, armY, z0)}, 0xFF202225, "rubber");
             bolt("M10", armX, armY, z0 + plate + 6.0, z0 + plate + 6.0 - web, true);
         }
-        for (const auto& [list, nut] : {std::pair{&bolts, false}, std::pair{&screws, false}, std::pair{&nuts, true}}) {
+        for (const auto& [name, at] : screws) bolts[name].insert(bolts[name].end(), at.begin(), at.end());
+        for (const auto& [list, nut] : {std::pair{&bolts, false}, std::pair{&nuts, true}}) {
             for (const auto& [name, at] : *list) {
                 const auto space = name.find(' ');
                 out.parts.push_back(nut ? bought(ToolboxKind::HexNut, name, 0.0, at) : bought(ToolboxKind::HexBolt, name.substr(0, space), std::atof(name.c_str() + space + 1), at));

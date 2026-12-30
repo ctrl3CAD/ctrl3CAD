@@ -251,21 +251,26 @@ void MainWindow::showPartStress() {
     form->addRow(tr("Natural frequencies, how many:"), modes);
     auto* start = new QPushButton(tr("Work Out the Strength"), dialog);
     auto* swing = new QPushButton(tr("Work Out the Frequencies"), dialog);
+    auto* buckle = new QPushButton(tr("Work Out the Buckling"), dialog);
+    buckle->setToolTip(tr("The stresses, and how many times these loads the part carries before it gives way sideways"));
     auto* stop = new QPushButton(tr("Stop"), dialog);
     auto* bar = new QProgressBar(dialog);
     bar->setRange(0, 100);
     auto* go = new QHBoxLayout;
     go->addWidget(start);
     go->addWidget(swing);
-    go->addWidget(stop);
     left->addLayout(go);
+    auto* second = new QHBoxLayout;
+    second->addWidget(buckle);
+    second->addWidget(stop);
+    left->addLayout(second);
     left->addWidget(bar);
     auto* told = new QLabel(dialog);
     told->setWordWrap(true);
     told->setTextInteractionFlags(Qt::TextSelectableByMouse);
     told->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     left->addWidget(told, 1);
-    for (QPushButton* each : {hold, showHeld, load, drop, start, swing, stop}) each->setAutoDefault(false);
+    for (QPushButton* each : {hold, showHeld, load, drop, start, swing, buckle, stop}) each->setAutoDefault(false);
 
     auto* picture = new StressPicture(dialog);
     right->addWidget(picture, 1);
@@ -302,6 +307,7 @@ void MainWindow::showPartStress() {
         if (kind == 0) picture->show(state->mesh, state->strength.stress, state->strength.worst, state->strength.moved, scaleNow(), QStringLiteral("N/mm²"));
         else if (kind == 1) picture->show(state->mesh, state->strength.stress, state->yield, state->strength.moved, scaleNow(), QStringLiteral("N/mm²"));
         else if (kind == 2) picture->show(state->mesh, lengths(state->strength.moved), state->strength.largest, state->strength.moved, scaleNow(), QStringLiteral("mm"));
+        else if (const auto way = static_cast<std::size_t>(kind - 30); kind >= 30 && way < state->strength.buckled.size()) picture->show(state->mesh, lengths(state->strength.buckled[way]), 1.0, state->strength.buckled[way], scaleNow(), QString());
         else if (const auto mode = static_cast<std::size_t>(kind - 10); mode < state->swinging.shapes.size()) picture->show(state->mesh, lengths(state->swinging.shapes[mode]), 1.0, state->swinging.shapes[mode], scaleNow(), QString());
     };
     connect(what, &QComboBox::currentIndexChanged, dialog, draw);
@@ -360,12 +366,12 @@ void MainWindow::showPartStress() {
     auto* watch = new QTimer(dialog);
     watch->setInterval(100);
     const auto busy = [=](bool on) {
-        for (QWidget* each : std::initializer_list<QWidget*>{hold, load, drop, start, swing, table}) each->setEnabled(!on);
+        for (QWidget* each : std::initializer_list<QWidget*>{hold, load, drop, start, swing, buckle, table}) each->setEnabled(!on);
         stop->setEnabled(on);
         bar->setVisible(on);
     };
     busy(false);
-    const auto begin = [=, this](int wanted) {
+    const auto begin = [=, this](int wanted, int buckles = 0) {
         const geom::Mesh plain = m_kernel->tessellate(m_shape);
         if (state->triangles != 0 && state->triangles != plain.triangleCount()) {
             // Faces are known by their numbers, and those may have moved.
@@ -382,6 +388,7 @@ void MainWindow::showPartStress() {
         run.input.held = state->held;
         run.input.cells = fine->currentData().toInt();
         run.input.modes = wanted;
+        run.input.buckles = buckles;
         const auto& steel = geom::stressMaterials()[static_cast<std::size_t>(material->currentIndex())];
         run.input.material = steel.material;
         state->yield = steel.yield;
@@ -408,6 +415,7 @@ void MainWindow::showPartStress() {
     };
     connect(start, &QPushButton::clicked, dialog, [=] { begin(0); });
     connect(swing, &QPushButton::clicked, dialog, [=] { begin(modes->value()); });
+    connect(buckle, &QPushButton::clicked, dialog, [=] { begin(0, 3); });
     connect(stop, &QPushButton::clicked, dialog, [state] {
         if (state->run) state->run->stop = true;
     });
@@ -448,14 +456,22 @@ void MainWindow::showPartStress() {
             const geom::StressResult& r = state->strength;
             what->addItem(tr("Stress"), 0), what->addItem(tr("Stress, red from the yield point on"), 1), what->addItem(tr("Movement"), 2);
             const double safety = state->yield / std::max(r.worst, 1e-9);
+            QString buckles;
+            if (run.input.buckles > 0 && r.buckling.empty()) buckles = tr("These loads do not make it buckle.") + QStringLiteral("<br>");
+            for (std::size_t i = 0; i < r.buckling.size(); ++i) {
+                what->addItem(tr("Buckling %1: at %2 times the loads").arg(i + 1).arg(number(r.buckling[i], 2)), 30 + static_cast<int>(i));
+                if (i == 0) buckles = QStringLiteral("<span style='color:%1'><b>%2</b></span><br>").arg(r.buckling[0] >= 3.0 ? QStringLiteral("#2e9e4a") : QStringLiteral("#d0453a"), tr("It buckles at %1 times these loads").arg(number(r.buckling[0], 2))) +
+                                      tr("This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.") + QStringLiteral("<br>");
+            }
             text = QStringLiteral("<b>%1</b><br><span style='color:%2'><b>%3</b></span><br>").arg(tr("Largest stress %1 N/mm² at %2").arg(number(r.worst, 1), place(r.worstAt)), safety >= 1.0 ? QStringLiteral("#2e9e4a") : QStringLiteral("#d0453a"), tr("Safety against yielding %1").arg(number(safety, 2)));
-            text += tr("Away from the held faces %1 N/mm² at %2").arg(number(r.worstAway, 1), place(r.worstAwayAt)) + QStringLiteral("<br>") + tr("Largest movement %1 mm at %2").arg(number(r.largest, 4), place(r.largestAt)) + QStringLiteral("<br>") +
+            text += buckles + tr("Away from the held faces %1 N/mm² at %2").arg(number(r.worstAway, 1), place(r.worstAwayAt)) + QStringLiteral("<br>") + tr("Largest movement %1 mm at %2").arg(number(r.largest, 4), place(r.largestAt)) + QStringLiteral("<br>") +
                     tr("Force in the held faces %1 N").arg(place({-r.applied[0], -r.applied[1], -r.applied[2]})) + QStringLiteral("<br>") + tr("Mass %1 kg").arg(number(r.mass, 3)) + QStringLiteral("<br><br>") +
                     tr("In sharp inner corners and at held edges the stress grows with the fineness: judge it a little beside them.");
         }
         const geom::StressResult& r = run.input.modes > 0 ? state->swinging : state->strength;
         text += QStringLiteral("<br><small>%1</small>").arg(tr("%1 bricks of %2 mm").arg(QLocale().toString(r.cells), number(r.cell, 2)));
         told->setText(text);
+        if (run.input.buckles > 0 && !state->strength.buckled.empty()) what->setCurrentIndex(3);
         draw();
     });
     connect(dialog, &QObject::destroyed, this, [state] { state->run.reset(); });
