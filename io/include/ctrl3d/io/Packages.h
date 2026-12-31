@@ -26,6 +26,7 @@ struct PackageFile {
     std::string path;                // in the package's folder, with /
     std::int64_t size = 0;
     std::string sha256;              // 64 small hexadecimal digits
+    bool later = false;              // a maker's model that comes when it is looked at, not with the package
 };
 struct Package {
     std::string id, name, maker, version, summary, note, licence, source;
@@ -68,7 +69,8 @@ public:
     PackageInstall(const PackageInstall&) = delete;
     PackageInstall& operator=(const PackageInstall&) = delete;
     // The files still to come: those of the installed version that are the same are taken from there.
-    std::vector<PackageFile> missing() const;
+    // With 'every' those too that come only when they are looked at.
+    std::vector<PackageFile> missing(bool every = false) const;
     // False, with 'error', when the bytes are not that file.
     bool take(const std::string& path, const std::string& bytes, std::string* error = nullptr);
     bool finish(std::string* error = nullptr);

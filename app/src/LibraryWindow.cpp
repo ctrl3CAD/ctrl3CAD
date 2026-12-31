@@ -5,6 +5,8 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -29,6 +31,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <tuple>
+#include <utility>
 
 #include "Icons.h"
 #include "ProductView.h"
@@ -37,6 +40,8 @@ namespace io = ctrl3d::io;
 
 namespace {
 
+constexpr int kChoicesInRow = 5;
+constexpr qint64 kMostModel = 64 * 1024 * 1024;
 constexpr int kAtOnce = 4;                         // files asked for at the same time
 constexpr qint64 kMostIndex = 32 * 1024 * 1024;
 constexpr qint64 kMostPicture = 4 * 1024 * 1024;
@@ -52,6 +57,13 @@ QString known(const std::string& text) {
         QT_TRANSLATE_NOOP("LibraryWindow", "Ratio"),    QT_TRANSLATE_NOOP("LibraryWindow", "Peak torque"),  QT_TRANSLATE_NOOP("LibraryWindow", "Speed"),
         QT_TRANSLATE_NOOP("LibraryWindow", "Torque"),   QT_TRANSLATE_NOOP("LibraryWindow", "Backlash"),     QT_TRANSLATE_NOOP("LibraryWindow", "Mass"),
         QT_TRANSLATE_NOOP("LibraryWindow", "Geared motors"), QT_TRANSLATE_NOOP("LibraryWindow", "Rated power"), QT_TRANSLATE_NOOP("LibraryWindow", "Original 3D models"), QT_TRANSLATE_NOOP("LibraryWindow", "Generated 3D models"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "Output speed"), QT_TRANSLATE_NOOP("LibraryWindow", "Rated speed"), QT_TRANSLATE_NOOP("LibraryWindow", "Mounting"), QT_TRANSLATE_NOOP("LibraryWindow", "Brake"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "with"), QT_TRANSLATE_NOOP("LibraryWindow", "without"), QT_TRANSLATE_NOOP("LibraryWindow", "3D model"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "original"), QT_TRANSLATE_NOOP("LibraryWindow", "generated"), QT_TRANSLATE_NOOP("LibraryWindow", "Size"), QT_TRANSLATE_NOOP("LibraryWindow", "Flange"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "Shaft"), QT_TRANSLATE_NOOP("LibraryWindow", "Shaft Ø"), QT_TRANSLATE_NOOP("LibraryWindow", "Feedback"), QT_TRANSLATE_NOOP("LibraryWindow", "Connection"), QT_TRANSLATE_NOOP("LibraryWindow", "Protection"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "with a key"), QT_TRANSLATE_NOOP("LibraryWindow", "smooth"), QT_TRANSLATE_NOOP("LibraryWindow", "connectors"), QT_TRANSLATE_NOOP("LibraryWindow", "cables"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "terminal box"), QT_TRANSLATE_NOOP("LibraryWindow", "Resolver"), QT_TRANSLATE_NOOP("LibraryWindow", "no sensor"), QT_TRANSLATE_NOOP("LibraryWindow", "Incremental encoder"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface, one turn"), QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface, many turns"), QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface DSL, one turn"), QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface DSL, many turns"),
         QT_TRANSLATE_NOOP("LibraryWindow", "profiles"), QT_TRANSLATE_NOOP("LibraryWindow", "Profiles"),     QT_TRANSLATE_NOOP("LibraryWindow", "Module"),       QT_TRANSLATE_NOOP("LibraryWindow", "Slot"),
     };
     for (const char* each : words)
@@ -127,6 +139,27 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, const Setti
     m_product = new QComboBox(middle);
     m_product->setMaxVisibleItems(24);
     connect(m_product, &QComboBox::currentIndexChanged, this, [this] { showDetails(); });
+    // What is chosen on one narrows the others and the list of the products under them.
+    m_choice = new QWidget(middle);
+    auto* choiceLayout = new QVBoxLayout(m_choice);
+    choiceLayout->setContentsMargins(0, 0, 0, 0);
+    m_grid = new QGridLayout;
+    m_grid->setHorizontalSpacing(8);
+    m_grid->setVerticalSpacing(1);
+    for (int c = 0; c < kChoicesInRow; ++c) m_grid->setColumnStretch(c, 1);
+    auto* fits = new QHBoxLayout;
+    m_fits = new QLabel(m_choice);
+    m_any = new QPushButton(tr("Start Again"), m_choice);
+    m_any->setAutoDefault(false);
+    m_any->setToolTip(tr("Takes back what was chosen and shows all products of the package"));
+    connect(m_any, &QPushButton::clicked, this, [this] {
+        std::fill(m_picked.begin(), m_picked.end(), -1);
+        choose();
+    });
+    fits->addWidget(m_fits, 1);
+    fits->addWidget(m_any);
+    choiceLayout->addLayout(m_grid);
+    choiceLayout->addLayout(fits);
     m_length = new QDoubleSpinBox(middle);
     m_length->setRange(10.0, 6000.0);
     m_length->setDecimals(1);
@@ -137,6 +170,7 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, const Setti
     m_length->hide();
     connect(m_length, &QDoubleSpinBox::valueChanged, this, [this] { showDetails(); });
     m_view = new ProductView(settings, std::move(sheet), middle);
+    middleLayout->addWidget(m_choice);
     middleLayout->addWidget(m_product);
     middleLayout->addWidget(m_length);
     middleLayout->addWidget(m_view, 1);
@@ -175,7 +209,12 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, const Setti
     connect(m_remove, &QPushButton::clicked, this, &LibraryWindow::removeSelected);
     for (QPushButton* each : {m_download, m_remove}) actions->addWidget(each), each->setAutoDefault(false);
     auto* uses = new QHBoxLayout;
-    for (QPushButton* each : {m_place, m_open}) uses->addWidget(each), each->setAutoDefault(false);
+    m_save = new QPushButton(tr("Save As…"), side);
+    m_save->setToolTip(tr("The model as STEP, or its drawing as PDF, DXF, DWG or SVG"));
+    connect(m_save, &QPushButton::clicked, this, &LibraryWindow::saveAs);
+    for (QPushButton* each : {m_place, m_open, m_save}) each->setAutoDefault(false);
+    for (QPushButton* each : {m_open, m_save}) uses->addWidget(each);
+    sideLayout->addWidget(m_place);
     sideLayout->addLayout(uses);
     sideLayout->addLayout(actions);
     split->addWidget(m_list);
@@ -345,8 +384,11 @@ void LibraryWindow::showDetails() {
     m_download->setEnabled(wanted > 0 && m_job == nullptr);
     m_remove->setEnabled(there > 0 && m_job == nullptr);
     showProduct();
-    m_place->setEnabled(!m_view->file().isEmpty());
-    m_open->setEnabled(!m_view->file().isEmpty());
+    // While its maker's model is on its way there is nothing to take yet.
+    const bool ready = !m_view->file().isEmpty() && !m_awaited;
+    m_place->setEnabled(ready);
+    m_open->setEnabled(ready);
+    m_save->setEnabled(ready);
     if (p == nullptr) {
         m_details->setHtml(QStringLiteral("<p>%1</p>").arg(m_index.packages.empty() ? tr("Nothing has been downloaded yet.") : tr("Nothing fits the search.")));
         return;
@@ -369,7 +411,9 @@ void LibraryWindow::showDetails() {
         value(tr("Mass"), m.mass, "kg"), value(tr("Brake torque"), m.brake, "N·m"), value(tr("Rated current"), m.ratedCurrent, "A"), value(tr("Standstill current"), m.current, "A");
     }
     if (one != m_products.end() && (one->motor > 0 || one->gearbox > 0) && one->shape.known())
-        row(tr("3D model"), one->shape.original() ? tr("original, of the maker") : tr("generated by the dimensions"));
+        row(tr("3D model"), !one->shape.original() ? tr("generated by the dimensions") : m_awaited ? tr("original, of the maker: on its way") : m_shown.endsWith(QLatin1String("/generated")) ? tr("generated by the dimensions; the maker's could not be fetched") : tr("original, of the maker"));
+    if (one != m_products.end())
+        for (const auto& [name, chosen] : one->motor > 0 ? m_drives.motors[one->motor - 1].options : m_drives.gearboxes[one->gearbox - 1].options) row(known(name), known(chosen).toHtmlEscaped());
     if (one != m_products.end() && one->gearbox > 0) {
         const auto& g = m_drives.gearboxes[one->gearbox - 1];
         row(tr("Ratio"), QLocale().toString(g.ratio, 'g', 5) + QStringLiteral(" : 1"));
@@ -454,6 +498,110 @@ void LibraryWindow::products(const io::Package& p) {
         if (auto read = text.isEmpty() ? std::nullopt : io::readProfiles(text.toStdString())) m_profiles = std::move(*read), m_drivesOf = of;
     } else if (auto read = text.isEmpty() ? std::nullopt : io::readDrives(text.toStdString())) m_drives = std::move(*read), m_drivesOf = of;
     m_products = ctrl3d::core::driveProducts(m_drives);
+    m_axes = ctrl3d::core::productAxes(m_drives, m_products);
+    m_picked.assign(m_axes.size(), -1);
+    axes();
+}
+
+// A box for every axis, made anew for every package.
+void LibraryWindow::axes() {
+    while (QLayoutItem* item = m_grid->takeAt(0)) {
+        if (item->widget() != nullptr) item->widget()->deleteLater();
+        delete item;
+    }
+    m_choices.clear();
+    for (std::size_t a = 0; a < m_axes.size(); ++a) {
+        const int row = static_cast<int>(a) / kChoicesInRow * 2, column = static_cast<int>(a) % kChoicesInRow;
+        auto* name = new QLabel(known(m_axes[a].name) + (m_axes[a].unit.empty() ? QString() : QStringLiteral(" [%1]").arg(m_axes[a].unit == "rpm" ? tr("rpm") : q(m_axes[a].unit))), m_choice);
+        auto* box = new QComboBox(m_choice);
+        box->setMaxVisibleItems(24);
+        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        box->setMinimumContentsLength(6);
+        name->setBuddy(box);
+        m_grid->addWidget(name, row, column);
+        m_grid->addWidget(box, row + 1, column);
+        connect(box, &QComboBox::currentIndexChanged, this, [this, a, box] {
+            m_picked[a] = box->currentData().toInt();
+            choose();
+        });
+        m_choices.push_back(box);
+    }
+}
+
+void LibraryWindow::choose() {
+    for (std::size_t a = 0; a < m_choices.size(); ++a) {
+        QComboBox* box = m_choices[a];
+        const QSignalBlocker quiet(box);
+        box->clear();
+        box->addItem(tr("any"), -1);
+        for (const int v : ctrl3d::core::valuesLeft(m_axes, m_picked, m_products.size(), static_cast<int>(a)))
+            box->addItem(m_axes[a].numbers.empty() ? known(m_axes[a].words[static_cast<std::size_t>(v)]) : QLocale().toString(m_axes[a].numbers[static_cast<std::size_t>(v)], 'g', 6), v);
+        box->setCurrentIndex(std::max(0, box->findData(m_picked[a])));
+    }
+    {
+        const QSignalBlocker quiet(m_product);
+        const QString before = m_product->currentText();
+        int first = 0;                                  // one with its maker's own model, if there is one
+        m_product->clear();
+        for (const std::size_t i : ctrl3d::core::productsThat(m_axes, m_picked, m_products.size())) {
+            if (first == 0 && m_products[i].shape.original()) first = m_product->count() + 1;
+            m_product->addItem(q(m_products[i].name));
+        }
+        for (const auto& each : m_profiles) m_product->addItem(q(each.name));
+        const int again = before.isEmpty() ? -1 : m_product->findText(before);
+        m_product->setCurrentIndex(again >= 0 ? again : std::max(0, first - 1));
+        m_fits->setText(tr("%1 of %2 fit").arg(m_product->count()).arg(m_products.size()));
+        m_any->setEnabled(std::any_of(m_picked.begin(), m_picked.end(), [](int v) { return v >= 0; }));
+    }
+    if (m_product->property("of").toString() == m_drivesOf) showDetails();
+}
+
+ctrl3d::core::DriveShape LibraryWindow::placed(const io::Package& p, ctrl3d::core::DriveShape shape, bool* coming) {
+    *coming = false;
+    if (shape.model.empty()) return shape;
+    const std::string path = std::exchange(shape.model, std::string());
+    const QString here = m_folder + QLatin1Char('/') + q(p.folder()) + QLatin1Char('/') + q(path);
+    const auto file = std::find_if(p.files.begin(), p.files.end(), [&](const io::PackageFile& f) { return f.path == path; });
+    const QString kept = file == p.files.end() ? QString() : QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/library/") + q(file->sha256) + QLatin1Char('.') + QFileInfo(here).suffix();
+    for (const QString& each : {here, kept})
+        if (!each.isEmpty() && QFile::exists(each)) return shape.model = each.toStdString(), shape;
+    if (kept.isEmpty() || file->size > kMostModel || m_failed.contains(kept)) return shape;
+    *coming = true;
+    if (m_coming.contains(kept)) return shape;
+    m_coming.insert(kept);
+    const bool installed = io::stateOf(p, m_installed) == io::PackageState::Installed;
+    QNetworkReply* reply = get(QStringLiteral("packages/") + q(p.folder()) + QLatin1Char('/') + q(path), file->size);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, kept, here, installed, sum = file->sha256] {
+        reply->deleteLater();
+        m_coming.remove(kept);
+        const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+        // With its package on this computer it stays there: Drive Sizing takes it from it.
+        const QString to = installed ? here : kept;
+        QDir().mkpath(QFileInfo(to).absolutePath());
+        QSaveFile keep(to);
+        if (bytes.isEmpty() || io::sha256(bytes.toStdString()) != sum || !keep.open(QIODevice::WriteOnly) || keep.write(bytes) != bytes.size() || !keep.commit()) m_failed.insert(kept);
+        showDetails();
+    });
+    return shape;
+}
+
+void LibraryWindow::saveAs() {
+    const QString name = QFileInfo(m_view->file()).completeBaseName();
+    QString kind;
+    QString path = QFileDialog::getSaveFileName(this, tr("Save As"), QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(name + QStringLiteral(".step")),
+                                                tr("3D model") + QStringLiteral(" STEP (*.step *.stp);;") + tr("Drawing") + QStringLiteral(" PDF (*.pdf);;") + tr("Drawing") + QStringLiteral(" DXF (*.dxf);;") + tr("Drawing") + QStringLiteral(" DWG (*.dwg);;") + tr("Drawing") + QStringLiteral(" SVG (*.svg)"), &kind);
+    if (path.isEmpty()) return;
+    // The kind that was chosen says the ending.
+    const QString ending = kind.section(QStringLiteral("(*."), 1).section(QLatin1Char(' '), 0, 0).section(QLatin1Char(')'), 0, 0);
+    static const QStringList all{QStringLiteral("step"), QStringLiteral("stp"), QStringLiteral("pdf"), QStringLiteral("dxf"), QStringLiteral("dwg"), QStringLiteral("svg")};
+    if (const QString has = QFileInfo(path).suffix().toLower(); !all.contains(has)) path += QLatin1Char('.') + ending;
+    else if (has != ending && !(ending == QLatin1String("step") && has == QLatin1String("stp"))) path.chop(has.size()), path += ending;
+    QString error;
+    setCursor(Qt::WaitCursor);
+    const bool done = m_view->saveAs(path, &error);
+    unsetCursor();
+    if (done) m_status->setText(tr("Saved: %1").arg(QDir::toNativeSeparators(path)));
+    else QMessageBox::warning(this, tr("Save As"), tr("%1 could not be written.").arg(QDir::toNativeSeparators(path)) + (error.isEmpty() ? QString() : QLatin1Char('\n') + error));
 }
 
 // What was looked for, if it is one of the products of the package: the one with most of the words.
@@ -486,7 +634,7 @@ void LibraryWindow::addOwn() {
 void LibraryWindow::showProduct() {
     const io::Package* p = selected();
     if (p == nullptr) {
-        m_product->hide(), m_length->hide();
+        m_product->hide(), m_length->hide(), m_choice->hide();
         m_view->showPicture({}, {});
         m_shown.clear();
         return;
@@ -497,28 +645,33 @@ void LibraryWindow::showProduct() {
         m_view->showPicture(kept == m_pictures.constEnd() ? QPixmap() : *kept, words);
     };
     m_length->setVisible(p->kind == "profiles");
+    m_awaited = false;
     if (p->kind == "drives" || p->kind == "profiles") {
         products(*p);
         if (m_product->property("of").toString() != m_drivesOf) {
             const QSignalBlocker quiet(m_product);
-            const QString before = m_product->currentText();
-            m_product->clear();
-            for (const auto& each : m_products) m_product->addItem(q(each.name));
-            for (const auto& each : m_profiles) m_product->addItem(q(each.name));
+            choose();                                       // not shown yet: whose they are is said after it
             m_product->setProperty("of", m_drivesOf);
-            m_product->setCurrentIndex(std::max(0, m_product->findText(before)));
             pickProduct();
         }
         m_product->setVisible(m_product->count() > 0);
-        const QString name = m_product->currentText(), key = m_drivesOf + QLatin1Char('/') + name + (m_profiles.empty() ? QString() : QLatin1Char('/') + QString::number(m_length->value()));
+        m_choice->setVisible(!m_axes.empty());
+        const QString name = m_product->currentText();
+        QString key = m_drivesOf + QLatin1Char('/') + name + (m_profiles.empty() ? QString() : QLatin1Char('/') + QString::number(m_length->value()));
+        for (const auto& each : m_products) {
+            if (q(each.name) != name) continue;
+            // Until its maker's model comes the one by the dimensions is shown.
+            const ctrl3d::core::DriveShape shape = placed(*p, each.shape, &m_awaited);
+            if (!shape.original() && each.shape.original()) key += QStringLiteral("/generated");
+            if (key == m_shown && !m_view->file().isEmpty()) return;
+            if (m_view->showDrive(shape, q(each.maker), name, each.mass)) return void(m_shown = key);
+        }
         if (key == m_shown && !m_view->file().isEmpty()) return;
-        for (const auto& each : m_products)
-            if (q(each.name) == name && m_view->showDrive(each.shape, q(each.maker), name, each.mass)) return void(m_shown = key);
         for (const auto& each : m_profiles)
             if (q(each.name) == name && m_view->showProfile(each, m_length->value())) return void(m_shown = key);
         return still(tr("The library does not say how big it is."));
     }
-    m_product->hide();
+    m_product->hide(), m_choice->hide();
     if (p->kind == "robot") {
         const QString folder = robotFolder(*p);
         if (!folder.isEmpty() && folder == m_shown) return;

@@ -2,6 +2,8 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QLabel>
 #include <QRegularExpression>
 #include <QStackedWidget>
@@ -12,6 +14,7 @@
 #include "DrawingWidget.h"
 #include "Viewport.h"
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/ProductDrawing.h"
 #include "ctrl3d/io/DocumentFile.h"
@@ -129,9 +132,7 @@ bool ProductView::showRobot(const QString& folder) {
     return true;
 }
 
-void ProductView::draw() {
-    if (currentWidget() != m_paper || m_drawn || m_file.isEmpty()) return;
-    m_drawn = true;
+std::optional<core::Document> ProductView::sheet() {
     core::Sheet fresh = m_sheet;
     core::Document sheet;
     if (m_robot.isEmpty()) {
@@ -140,11 +141,44 @@ void ProductView::draw() {
         sheet = m_slotted ? geom::slottedDrawing(*m_builder, m_file.toStdString(), *m_slotted, m_length, fresh) : geom::driveDrawing(*m_builder, m_file.toStdString(), m_shape, fresh);
     } else {
         const auto robot = io::loadRobot(m_robot.toStdString());
-        if (!robot) return;
+        if (!robot) return std::nullopt;
         fresh.titleBlock.fields["title"] = robot->name, fresh.titleBlock.fields["company"] = robot->maker;
         sheet = geom::robotDrawing(*m_builder, m_file.toStdString(), *robot, fresh);
     }
-    m_drawing->setSheet(m_builder->draw(sheet.drawing(), 0), sheet.drawing(), 0);
+    return sheet;
+}
+
+bool ProductView::saveAs(const QString& path, QString* error) {
+    if (m_file.isEmpty()) return false;
+    std::string why;
+    bool done = false;
+    if (const QString ending = QFileInfo(path).suffix().toLower(); ending != QLatin1String("step") && ending != QLatin1String("stp")) {
+        if (const auto paper = sheet()) done = geom::writeDrawing({m_builder->draw(paper->drawing(), 0)}, path.toStdString(), why);
+    } else if (core::Document model; io::load(m_file.toStdString(), model, why)) {
+        if (model.type() == core::DocumentType::Assembly) {
+            std::vector<std::string> missing;
+            geom::AssemblyBuilder builder(*m_kernel, load);
+            builder.build(model);
+            done = builder.exportStep(model, path.toStdString(), missing);
+            if (!missing.empty()) why = missing.front();
+        } else if (const auto original = model.properties().find("3D model"); original != model.properties().end() && original->second == "original") {
+            // The maker's own file, as it gave it.
+            const QString own = QFileInfo(m_file).path() + QLatin1Char('/') + QFileInfo(m_file).completeBaseName() + QStringLiteral(".step");
+            done = QFileInfo(own) == QFileInfo(path) || ((!QFile::exists(path) || QFile::remove(path)) && QFile::copy(own, path));
+        } else {
+            done = m_kernel->exportStep(geom::buildModel(*m_kernel, model).shape, path.toStdString(), model.appearance().color, model.faceColors());
+        }
+    }
+    if (!done && error != nullptr) *error = QString::fromStdString(why);
+    return done;
+}
+
+void ProductView::draw() {
+    if (currentWidget() != m_paper || m_drawn || m_file.isEmpty()) return;
+    m_drawn = true;
+    const auto paper = sheet();
+    if (!paper) return;
+    m_drawing->setSheet(m_builder->draw(paper->drawing(), 0), paper->drawing(), 0);
     m_drawing->setSheetNames({}, 0, false);
     m_drawing->setEnabled(true);
     m_paper->setCurrentWidget(m_drawing);

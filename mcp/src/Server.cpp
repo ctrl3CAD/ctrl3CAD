@@ -20,6 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ctrl3d/core/ProductChoice.h"
 #include "ctrl3d/core/DriveSizing.h"
 #include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/core/Document.h"
@@ -8294,7 +8295,7 @@ struct Server::Impl {
                         } else {
                             if (from.empty()) throw ParamError("'install' needs 'from', the folder of the library");
                             io::PackageInstall coming(packages, named(all, id));
-                            for (const io::PackageFile& file : coming.missing()) {
+                            for (const io::PackageFile& file : coming.missing(true)) {
                                 const auto bytes = read(at(from) / "packages" / at(coming.package().folder()) / at(file.path));
                                 if (!bytes) throw ToolError(id + ": the library does not hold " + file.path);
                                 if (!coming.take(file.path, *bytes, &error)) throw ToolError(id + ": " + error);
@@ -8386,6 +8387,50 @@ struct Server::Impl {
                     writeProductSheet(sheet, target);
                     out["drawing"] = target;
                 }
+                return out;
+            });
+        add("library_choose",
+            "Chooses a product of an installed drive package as a maker's configurator does it. 'package' is its id (parker_nx). Without 'choose' it returns the axes its products differ in (Size, Rated torque, Rated speed, "
+            "Ratio, Mounting, Brake, Feedback, 3D model...) with their values. 'choose' {axis: value} narrows it: the products that have all of these, by name for library_product (at most 'most', 50), and the values left on every axis. "
+            "'packages' as in library.",
+            objectSchema({{"package", {{"type", "string"}}}, {"choose", {{"type", "object"}}}, {"most", {{"type", "integer"}}}, {"packages", {{"type", "string"}}}}, {"package"}), [](const json& args) {
+                const std::string packages = packagesFolder(args), id = args["package"].get<std::string>();
+                std::optional<core::DriveCatalogue> catalogue;
+                for (const io::Package& each : io::installedPackages(packages))
+                    if (each.id == id && each.kind == "drives") {
+                        const std::string path = packages + "/" + each.folder() + "/drives.json";
+                        std::ifstream in(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+                        catalogue = io::readDrives({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
+                    }
+                if (!catalogue) throw ParamError("There is no package of drives '" + id + "' in " + packages);
+                const auto products = core::driveProducts(*catalogue);
+                const auto axes = core::productAxes(*catalogue, products);
+                std::vector<int> picked(axes.size(), -1);
+                if (args.contains("choose")) {
+                    if (!args["choose"].is_object()) throw ParamError("'choose' is an object: axis and value");
+                    for (const auto& [name, value] : args["choose"].items()) {
+                        const auto axis = std::find_if(axes.begin(), axes.end(), [&](const auto& one) { return one.name == name; });
+                        if (axis == axes.end()) throw ParamError("The products do not differ in '" + name + "'");
+                        int& pick = picked[static_cast<std::size_t>(axis - axes.begin())];
+                        for (std::size_t v = 0; v < axis->size(); ++v)
+                            if (axis->numbers.empty() ? value.is_string() && value.get<std::string>() == axis->words[v] : value.is_number() && std::abs(value.get<double>() - axis->numbers[v]) < 1e-6 * axis->numbers[v]) pick = static_cast<int>(v);
+                        if (pick < 0) throw ParamError("'" + name + "' has no value " + value.dump());
+                    }
+                }
+                json out{{"package", id}, {"axes", json::object()}, {"products", json::array()}};
+                for (std::size_t a = 0; a < axes.size(); ++a) {
+                    json values = json::array();
+                    for (const int v : core::valuesLeft(axes, picked, products.size(), static_cast<int>(a))) {
+                        if (axes[a].numbers.empty()) values.push_back(axes[a].words[static_cast<std::size_t>(v)]);
+                        else values.push_back(axes[a].numbers[static_cast<std::size_t>(v)]);
+                    }
+                    out["axes"][axes[a].name] = {{"values", values}};
+                    if (!axes[a].unit.empty()) out["axes"][axes[a].name]["unit"] = axes[a].unit;
+                }
+                const auto fit = core::productsThat(axes, picked, products.size());
+                const std::size_t most = static_cast<std::size_t>(std::clamp(args.value("most", 50), 1, 1000));
+                for (std::size_t i = 0; i < std::min(most, fit.size()); ++i) out["products"].push_back(products[fit[i]].name);
+                out["count"] = fit.size(), out["of"] = products.size();
                 return out;
             });
         add("drive_sizing",
