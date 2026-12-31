@@ -62,7 +62,8 @@ Motors, gearboxes, profiles and the robots that come with the program are shown 
 - Each package shows its values, its licence and where its values come from.
 - **Download**, **Update**, **Update All** and **Remove**. Every file is checked by its SHA-256, and a package comes whole or not at all. Assemblies keep a removed robot, for its files were copied beside them.
 - **Choose a variant** with the boxes over the model: size, torque, speed, ratio, mounting, brake and what else the maker offers, such as the feedback or the shaft. A choice on one leaves on the others only what goes with it, and the list under them shows the products that fit. **Start Again** takes it all back.
-- A maker's own model is fetched when you look at it, also before the package is downloaded. Until it comes, the one made by the dimensions is shown.
+- A maker's own model is fetched when you look at it, also before the package is downloaded. Until it comes, the one made by the dimensions is shown. So a package with hundreds of models stays small. Tick **With all 3D models** before **Download** to have all of them on this computer, for work without a network.
+- Nothing of this is in the installer. The list, the values and the sizes lie in [ctrl3CAD-library](https://github.com/ctrl3CAD/ctrl3CAD-library), the models in a repository of their own for each maker. The same files can be shown in a web page: [web/index.html](https://github.com/ctrl3CAD/ctrl3CAD-library/blob/main/web/index.html) does it.
 - **Save As** writes the model as STEP, a maker's own one just as the maker gave it, or the drawing as PDF, DXF, DWG or SVG.
 - **Place in the Assembly** puts the product straight into the open assembly, a robot with its joints; **Open the Model** opens it by itself. Downloaded packages are also in the library panel under **Downloaded**.
 - **Evaluate > Drive Sizing** chooses from the downloaded motors and gearboxes: the rated torque carries the load, the peak torque speeds it up. A geared motor is taken by the torque and the speed at its output, with its own ratio and no further gearbox. Without them it works with typical sizes.
@@ -71,7 +72,7 @@ Motors, gearboxes, profiles and the robots that come with the program are shown 
 
 Check the values against the maker's current data sheet before you order.
 
-A company can keep a library of its own: a copy of the repository on a server or in a folder. Its address goes into the environment variable `CTRL3D_LIBRARY`.
+A company can keep a library of its own: a copy of the repository on a server or in a folder, with its own models in it or in stores that its `stores.json` names. Its address goes into the environment variable `CTRL3D_LIBRARY`.
 
 Over MCP: `library` lists, installs and removes packages from a folder with the library, `drive_sizing` sizes a drive with them, `library_choose` chooses a variant by its values, `library_product` saves a product's model and its drawing, `profile_list` lists the profiles.
 

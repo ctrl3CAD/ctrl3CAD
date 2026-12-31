@@ -19,6 +19,7 @@
 
 class ProductView;
 
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QGridLayout;
@@ -56,6 +57,7 @@ private:
         std::vector<ctrl3d::io::PackageFile> left;
         std::vector<QPointer<QNetworkReply>> running;
         qint64 total = 0, done = 0;
+        bool every = false;              // with the models that otherwise come when they are looked at
     };
     void refresh();                      // the list from the network
     bool readIndex(const QByteArray& text, QString* why = nullptr);
@@ -80,6 +82,8 @@ private:
     void progress();
     const ctrl3d::io::Package* selected() const;
     QNetworkReply* get(const QString& path, qint64 most);
+    QNetworkReply* get(const ctrl3d::io::Package& package, const ctrl3d::io::PackageFile& file);
+    qint64 modelsLeft(const ctrl3d::io::Package& package) const;   // of its later files, what is not here
 
     QString m_folder;
     QStringList m_own;
@@ -107,6 +111,7 @@ private:
     QHash<QString, QByteArray> m_read;       // drive packages looked into before they are here
     QTextBrowser* m_details;
     QPushButton *m_download, *m_remove, *m_place, *m_open, *m_save, *m_all, *m_cancel, *m_again;
+    QCheckBox* m_models;                 // download them all
     QProgressBar* m_bar;
     QHash<QString, QPixmap> m_pictures;
     QSet<QString> m_coming, m_failed;    // makers' models on their way, or not to be had

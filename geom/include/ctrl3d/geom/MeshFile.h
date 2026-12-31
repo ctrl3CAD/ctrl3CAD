@@ -23,4 +23,10 @@ double meshVolume(const Mesh& mesh);
 // Writes it as a binary STL, each face's colour in its triangles' attribute.
 bool writeColouredStl(const Mesh& mesh, const std::string& path);
 
+// A mesh for a web page: binary glTF 2.0 (*.glb) in metres, a material for each colour, smooth within a
+// face and sharp between them. Kept small: corners as 16-bit and normals as 8-bit numbers
+// (KHR_mesh_quantization, which three.js and model-viewer read). 'plain' is the colour of what has none.
+std::string glbOf(const Mesh& mesh, std::uint32_t plain = 0xFFB4B8BD);
+bool writeGlb(const Mesh& mesh, const std::string& path, std::uint32_t plain = 0xFFB4B8BD);
+
 }  // namespace ctrl3d::geom

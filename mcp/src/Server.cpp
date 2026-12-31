@@ -11,6 +11,7 @@
 #include <istream>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <sstream>
 #include <ostream>
@@ -64,6 +65,7 @@
 #include "ctrl3d/geom/DxfImport.h"
 #include "ctrl3d/geom/Nesting.h"
 #include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/MeshFile.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
 #include "ctrl3d/geom/Urdf.h"
@@ -8256,9 +8258,9 @@ struct Server::Impl {
             "The library to download (robots, motors, gearboxes with their makers' values) from a folder that holds it: a clone of the ctrl3CAD-library repository, or the program's "
             "packages. Without 'install' or 'remove' it lists what fits 'words' (a name, a maker, a value), 'category' (robots, drives) and 'maker': id, name, maker, version, facts, size, and "
             "whether it is in 'packages' already (installed, newer, available). 'install' [ids] copies those into 'packages', each file checked by its SHA-256; 'remove' [ids] takes them away. "
-            "'packages' is the folder they are kept in (CTRL3D_PACKAGES, else ctrl3d_packages in the temporary folder); place_robot takes '<packages>/robots' as its 'library'.",
+            "With 'models' true the makers' 3D models that a package keeps apart come too. 'packages' is the folder they are kept in (CTRL3D_PACKAGES, else ctrl3d_packages in the temporary folder); place_robot takes '<packages>/robots' as its 'library'.",
             objectSchema({{"from", {{"type", "string"}, {"description", "Folder with the library's index.json"}}}, {"packages", {{"type", "string"}}}, {"words", {{"type", "string"}}}, {"category", {{"type", "string"}}},
-                          {"maker", {{"type", "string"}}}, {"install", {{"type", "array"}, {"items", {{"type", "string"}}}}}, {"remove", {{"type", "array"}, {"items", {{"type", "string"}}}}}}),
+                          {"maker", {{"type", "string"}}}, {"install", {{"type", "array"}, {"items", {{"type", "string"}}}}}, {"models", {{"type", "boolean"}}}, {"remove", {{"type", "array"}, {"items", {{"type", "string"}}}}}}),
             [](const json& args) {
                 const std::string packages = packagesFolder(args);
                 std::vector<io::Package> installed = io::installedPackages(packages);
@@ -8295,8 +8297,9 @@ struct Server::Impl {
                         } else {
                             if (from.empty()) throw ParamError("'install' needs 'from', the folder of the library");
                             io::PackageInstall coming(packages, named(all, id));
-                            for (const io::PackageFile& file : coming.missing(true)) {
-                                const auto bytes = read(at(from) / "packages" / at(coming.package().folder()) / at(file.path));
+                            for (const io::PackageFile& file : coming.missing(args.value("models", false))) {
+                                if (file.from.starts_with("https://")) throw ToolError(id + ": its models lie at " + file.from + ". Install it without 'models', or name a folder with them as the store in index.json");
+                                const auto bytes = read(file.from.empty() ? at(from) / "packages" / at(coming.package().folder()) / at(file.path) : at(from) / at(file.from));
                                 if (!bytes) throw ToolError(id + ": the library does not hold " + file.path);
                                 if (!coming.take(file.path, *bytes, &error)) throw ToolError(id + ": " + error);
                             }
@@ -8313,7 +8316,7 @@ struct Server::Impl {
                     json facts = json::object();
                     for (const io::PackageFact& f : p->facts) facts[f.name] = f.value ? json(*f.value) : json(f.text + (f.unit.empty() ? "" : " " + f.unit));
                     list.push_back({{"id", p->id}, {"name", p->name}, {"maker", p->maker}, {"category", p->category}, {"version", p->version}, {"summary", p->summary}, {"facts", facts}, {"licence", p->licence}, {"source", p->source},
-                                    {"size", p->size()}, {"state", state == io::PackageState::Installed ? "installed" : state == io::PackageState::Newer ? "newer" : "available"}});
+                                    {"size", p->size()}, {"size_models", p->sizeLater()}, {"state", state == io::PackageState::Installed ? "installed" : state == io::PackageState::Newer ? "newer" : "available"}});
                 }
                 out["count"] = list.size(), out["library"] = std::move(list), out["packages"] = packages;
                 if (!left.empty()) out["left_out"] = std::move(left);
@@ -8322,9 +8325,9 @@ struct Server::Impl {
         add("library_product",
             "A product of the library as a model and a drawing with its main dimensions: 'name' is a motor's or a gearbox's name as drives.json has it ('1FK7042-2AF71', 'PLE080 i=5'; a motor with several mountings ends with one: '90 LP/4 B3') or a "
             "robot's id, or an aluminium profile of profile_list ('length' mm of it, 200). 'packages' as in library. 'model' saves it: a part (*.ctrl3d) for a drive: its maker's own model where the package has one ('model_kind': original, its *.step laid beside), else made of features by the dimension sheet (generated; the part says which in its property '3D model'); an assembly (*.ctrl3dasm) for a robot. "
-            "'drawing' saves its sheet: *.ctrl3ddrw (with 'model'), *.pdf, *.svg or *.dxf. Returns its dimensions in mm.",
+            "'drawing' saves its sheet: *.ctrl3ddrw (with 'model'), *.pdf, *.svg or *.dxf. 'view' saves a small *.glb for a web page ('deflection' 0.004 of its size). Returns its dimensions in mm.",
             objectSchema({{"name", {{"type", "string"}}}, {"length", {{"type", "number"}}}, {"packages", {{"type", "string"}}}, {"library", {{"type", "string"}, {"description", "Folder of the robots, as in place_robot"}}}, {"model", {{"type", "string"}}},
-                          {"drawing", {{"type", "string"}}}}, {"name"}),
+                          {"drawing", {{"type", "string"}}}, {"view", {{"type", "string"}}}, {"deflection", {{"type", "number"}}}}, {"name"}),
             [this](const json& args) {
                 const std::string name = args["name"].get<std::string>(), packages = packagesFolder(args);
                 const core::DriveCatalogue catalogue = io::driveCatalogue(packages);
@@ -8362,8 +8365,10 @@ struct Server::Impl {
                     out["maker"] = robot->maker, out["reach"] = robot->reach, out["payload"] = robot->payload;
                 }
                 const bool keep = args.contains("model");
+                // A name of its own: two programs that run at once must not read each other's model.
+                std::random_device seed;
                 const std::string file = keep ? args["model"].get<std::string>()
-                                              : (std::filesystem::temp_directory_path() / (robot ? "ctrl3d_product.ctrl3dasm" : "ctrl3d_product.ctrl3d")).string();
+                                              : (std::filesystem::temp_directory_path() / ("ctrl3d_product_" + std::to_string(seed()) + std::to_string(seed()) + (robot ? ".ctrl3dasm" : ".ctrl3d"))).string();
                 struct Away {
                     std::string path;
                     ~Away() {
@@ -8376,6 +8381,15 @@ struct Server::Impl {
                 if (keep || args.contains("drawing")) {
                     if (!io::save(*model, file, error)) throw ToolError("The model could not be saved: " + error);
                     if (keep) out["model"] = file;
+                }
+                if (args.contains("view")) {
+                    // Coarser than on the screen: a page loads many of them.
+                    const std::string target = args["view"].get<std::string>();
+                    if (model->type() != core::DocumentType::Part) throw ParamError("'view' is of a part");
+                    geom::Mesh mesh = kernel->tessellate(geom::buildModel(*kernel, *model).shape, {args.value("deflection", 0.004), 0.8});
+                    if (mesh.triangleCount() == 0) throw ToolError("The model of " + name + " has no surfaces to show");
+                    if (!geom::writeGlb(mesh, target, model->appearance().color != 0 ? model->appearance().color : 0xFFB4B8BD)) throw ToolError(target + " could not be written");
+                    out["view"] = target, out["triangles"] = mesh.triangleCount();
                 }
                 if (args.contains("drawing")) {
                     const std::string target = args["drawing"].get<std::string>();

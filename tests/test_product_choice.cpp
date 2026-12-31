@@ -1,10 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
 #include "ctrl3d/core/ProductChoice.h"
+#include "ctrl3d/geom/MeshFile.h"
 #include "ctrl3d/io/Packages.h"
 
 using namespace ctrl3d;
@@ -80,4 +82,48 @@ TEST_CASE("A package leaves the models that come when they are looked at", "[pac
     }
     CHECK(std::filesystem::exists(folder / "drives/m/models/a.step"));
     std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("An index names the stores the makers' models lie in", "[packages]") {
+    const std::string sum(64, 'a');
+    const auto read = [&](const std::string& stores, const std::string& file) {
+        return io::readPackageIndex(R"({"format":1,"stores":{)" + stores + R"(},"packages":[{"id":"m","name":"M","category":"drives","kind":"drives","version":"1.0.0","files":[{"path":"package.json","size":1,"sha256":")" + sum + R"("},{"path":"models/a.stpz","size":5,"sha256":")" + sum +
+                                    "\"" + file + "}]}]}");
+    };
+    const auto index = read(R"("p":"https://example.org/models")", R"(,"later":true,"store":"p")");
+    REQUIRE(index);
+    REQUIRE(index->packages.size() == 1);
+    const io::Package& p = index->packages[0];
+    CHECK(p.files[1].from == "https://example.org/models/m/a.stpz");
+    CHECK(p.files[0].from.empty());
+    CHECK(p.size() == 1);
+    CHECK(p.sizeLater() == 5);
+    CHECK(read(R"("p":"../models/")", R"(,"later":true,"store":"p")")->packages.at(0).files[1].from == "../models/m/a.stpz");
+    // Nothing is fetched from elsewhere than a store that is said and safe.
+    CHECK(read(R"("p":"http://example.org/")", R"(,"later":true,"store":"p")")->packages.empty());
+    CHECK(read(R"("p":"file:///etc/")", R"(,"later":true,"store":"p")")->packages.empty());
+    CHECK(read(R"("p":"/etc/")", R"(,"later":true,"store":"p")")->packages.empty());
+    CHECK(read(R"("p":"https://example.org/")", R"(,"later":true,"store":"q")")->packages.empty());
+    CHECK(read(R"("p":"https://example.org/")", R"(,"store":"p")")->packages.empty());
+}
+
+TEST_CASE("A mesh for a web page is a small binary glTF", "[product]") {
+    geom::Mesh mesh;
+    mesh.positions = {0, 0, 0, 100, 0, 0, 0, 50, 0, 0, 0, 0, 0, 50, 0, 0, 0, 20};
+    mesh.indices = {0, 1, 2, 3, 4, 5};
+    mesh.triangleFace = {0, 1};
+    mesh.faceColor = {0xFFFF0000, 0};
+    const std::string glb = geom::glbOf(mesh);
+    REQUIRE(glb.size() > 20);
+    CHECK(glb.substr(0, 4) == "glTF");
+    std::uint32_t total = 0, head = 0, body = 0;
+    std::memcpy(&total, glb.data() + 8, 4), std::memcpy(&head, glb.data() + 12, 4);
+    CHECK(total == glb.size());
+    CHECK(head % 4 == 0);
+    std::memcpy(&body, glb.data() + 20 + head, 4);
+    CHECK(28 + head + body == glb.size());
+    const std::string json = glb.substr(20, head);
+    CHECK(json.find("\"baseColorFactor\":[1,0,0,1]") != std::string::npos);
+    CHECK(json.find("\"scale\":[0.05,0.05,0.05],\"translation\":[0.05,0.025,0.01]") != std::string::npos);
+    CHECK(geom::glbOf({}).empty());
 }

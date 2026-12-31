@@ -126,6 +126,13 @@ std::int64_t Package::size() const {
     return out;
 }
 
+std::int64_t Package::sizeLater() const {
+    std::int64_t out = 0;
+    for (const PackageFile& each : files)
+        if (each.later) out += each.size;
+    return out;
+}
+
 std::string sha256(const std::string& bytes) {
     static constexpr std::array<std::uint32_t, 64> k = {
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -176,6 +183,14 @@ std::optional<PackageIndex> readPackageIndex(const std::string& text, std::strin
     if (j["format"].get<int>() > kIndexFormat) return refuse("the library is made for a newer version of the program");
     PackageIndex out;
     out.updated = textOf(j, "updated");
+    std::unordered_map<std::string, std::string> stores;
+    if (const auto all = j.find("stores"); all != j.end() && all->is_object())
+        for (const auto& [name, address] : all->items()) {
+            std::string at = address.is_string() ? address.get<std::string>() : std::string();
+            const bool beside = at.find(':') == std::string::npos && !at.starts_with("/") && at.find('\\') == std::string::npos;
+            if (at.empty() || (!at.starts_with("https://") && !beside)) continue;
+            stores[name] = at.back() == '/' ? at : at + "/";
+        }
     std::set<std::string> known;
     for (const json& each : j["packages"]) {
         std::string why;
@@ -199,6 +214,14 @@ std::optional<PackageIndex> readPackageIndex(const std::string& text, std::strin
                     break;
                 }
                 if (const auto later = f.find("later"); later != f.end() && later->is_boolean()) one.later = later->get<bool>() && one.path != "package.json";
+                if (const std::string store = textOf(f, "store"); !store.empty()) {
+                    const auto at = stores.find(store);
+                    if (at == stores.end() || !one.later) {
+                        good = false;
+                        break;
+                    }
+                    one.from = at->second + p->id + "/" + (one.path.starts_with("models/") ? one.path.substr(7) : one.path);
+                }
                 p->files.push_back(std::move(one));
             }
         if (!good || p->size() > kMostBytes) {

@@ -1,5 +1,6 @@
 #include "LibraryWindow.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QDesktopServices>
@@ -64,10 +65,13 @@ QString known(const std::string& text) {
         QT_TRANSLATE_NOOP("LibraryWindow", "with a key"), QT_TRANSLATE_NOOP("LibraryWindow", "smooth"), QT_TRANSLATE_NOOP("LibraryWindow", "connectors"), QT_TRANSLATE_NOOP("LibraryWindow", "cables"),
         QT_TRANSLATE_NOOP("LibraryWindow", "terminal box"), QT_TRANSLATE_NOOP("LibraryWindow", "Resolver"), QT_TRANSLATE_NOOP("LibraryWindow", "no sensor"), QT_TRANSLATE_NOOP("LibraryWindow", "Incremental encoder"),
         QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface, one turn"), QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface, many turns"), QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface DSL, one turn"), QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface DSL, many turns"),
+        QT_TRANSLATE_NOOP("LibraryWindow", "EnDat, many turns"), QT_TRANSLATE_NOOP("LibraryWindow", "Hiperface SIL2, many turns"), QT_TRANSLATE_NOOP("LibraryWindow", "round connectors"), QT_TRANSLATE_NOOP("LibraryWindow", "connectors to the front"), QT_TRANSLATE_NOOP("LibraryWindow", "connectors to the back"), QT_TRANSLATE_NOOP("LibraryWindow", "terminal box to the back"), QT_TRANSLATE_NOOP("LibraryWindow", "terminal box to the front"), QT_TRANSLATE_NOOP("LibraryWindow", "one DSL connector"),
         QT_TRANSLATE_NOOP("LibraryWindow", "profiles"), QT_TRANSLATE_NOOP("LibraryWindow", "Profiles"),     QT_TRANSLATE_NOOP("LibraryWindow", "Module"),       QT_TRANSLATE_NOOP("LibraryWindow", "Slot"),
     };
     for (const char* each : words)
         if (text == each) return LibraryWindow::tr(each);
+    // What stands in brackets behind is a type: "Hiperface, many turns (SKM36)".
+    if (const std::size_t from = text.rfind(" ("); from != std::string::npos && text.back() == ')') return known(text.substr(0, from)) + q(text.substr(from));
     return q(text);
 }
 QString category(const std::string& id) {
@@ -118,7 +122,12 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, const Setti
         top->addWidget(each);
         connect(each, &QComboBox::currentIndexChanged, this, &LibraryWindow::fill);
     }
-    connect(m_words, &QLineEdit::textChanged, this, [this] {
+    // The first that fits is read and drawn: once the word is written, not at each of its letters.
+    auto* written = new QTimer(this);
+    written->setSingleShot(true);
+    written->setInterval(200);
+    connect(m_words, &QLineEdit::textChanged, written, qOverload<>(&QTimer::start));
+    connect(written, &QTimer::timeout, this, [this] {
         fill();
         pickProduct();
     });
@@ -193,7 +202,7 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, const Setti
         std::vector<const io::Package*> all;
         for (const QListWidgetItem* item : m_list->selectedItems())
             for (const io::Package& p : m_index.packages)
-                if (q(p.id) == item->data(Qt::UserRole).toString() && !p.files.empty() && io::stateOf(p, m_installed) != io::PackageState::Installed) all.push_back(&p);
+                if (q(p.id) == item->data(Qt::UserRole).toString() && !p.files.empty() && (io::stateOf(p, m_installed) != io::PackageState::Installed || (m_models->isChecked() && modelsLeft(p) > 0))) all.push_back(&p);
         download(all);
     });
     connect(m_place, &QPushButton::clicked, this, [this] {
@@ -216,6 +225,10 @@ LibraryWindow::LibraryWindow(const QString& folder, QStringList own, const Setti
     for (QPushButton* each : {m_open, m_save}) uses->addWidget(each);
     sideLayout->addWidget(m_place);
     sideLayout->addLayout(uses);
+    m_models = new QCheckBox(side);
+    m_models->setToolTip(tr("Without it each model comes when you look at it. With it all of them are on this computer, also without a network."));
+    connect(m_models, &QCheckBox::toggled, this, [this] { showDetails(); });
+    sideLayout->addWidget(m_models);
     sideLayout->addLayout(actions);
     split->addWidget(m_list);
     split->addWidget(middle);
@@ -274,6 +287,26 @@ QNetworkReply* LibraryWindow::get(const QString& path, qint64 most) {
         if (now > most) reply->abort();
     });
     return reply;
+}
+
+QNetworkReply* LibraryWindow::get(const io::Package& p, const io::PackageFile& file) {
+    if (file.from.empty()) return get(QStringLiteral("packages/") + q(p.folder()) + QLatin1Char('/') + q(file.path), file.size);
+    if (!file.from.starts_with("https://")) return get(q(file.from), file.size);
+    QNetworkRequest request{QUrl(q(file.from))};
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("ctrl3CAD"));
+    QNetworkReply* reply = m_network->get(request);
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply, most = file.size](qint64 now, qint64) {
+        if (now > most) reply->abort();
+    });
+    return reply;
+}
+
+qint64 LibraryWindow::modelsLeft(const io::Package& p) const {
+    qint64 out = 0;
+    const QString here = m_folder + QLatin1Char('/') + q(p.folder()) + QLatin1Char('/');
+    for (const io::PackageFile& f : p.files)
+        if (f.later && QFileInfo(here + q(f.path)).size() != f.size) out += f.size;
+    return out;
 }
 
 void LibraryWindow::refresh() {
@@ -371,15 +404,19 @@ const io::Package* LibraryWindow::selected() const {
 void LibraryWindow::showDetails() {
     const io::Package* p = selected();
     int wanted = 0, there = 0;
-    qint64 bytes = 0;
+    qint64 bytes = 0, models = 0;
     for (const QListWidgetItem* item : m_list->selectedItems())
         for (const io::Package& each : m_index.packages)
             if (q(each.id) == item->data(Qt::UserRole).toString()) {
                 const io::PackageState state = io::stateOf(each, m_installed);
-                if (state != io::PackageState::Installed && !each.files.empty()) ++wanted, bytes += each.size();
+                const qint64 left = modelsLeft(each);
+                models += left;
+                if ((state != io::PackageState::Installed && !each.files.empty()) || (left > 0 && m_models->isChecked())) ++wanted, bytes += (state != io::PackageState::Installed ? each.size() : 0) + (m_models->isChecked() ? left : 0);
                 if (state != io::PackageState::Available) ++there;
             }
     const bool newer = p != nullptr && io::stateOf(*p, m_installed) == io::PackageState::Newer;
+    m_models->setVisible(models > 0);
+    m_models->setText(tr("With all 3D models (%1)").arg(sizeText(models)));
     m_download->setText(wanted > 1 ? tr("Download %1 (%2)").arg(wanted).arg(sizeText(bytes)) : newer ? tr("Update") : tr("Download"));
     m_download->setEnabled(wanted > 0 && m_job == nullptr);
     m_remove->setEnabled(there > 0 && m_job == nullptr);
@@ -435,7 +472,7 @@ void LibraryWindow::showDetails() {
     for (const io::Package& each : m_installed)
         if (each.id == p->id && each.version != p->version) version += QStringLiteral(" (") + tr("here: %1").arg(q(each.version)).toHtmlEscaped() + QLatin1Char(')');
     row(tr("Version"), version);
-    if (!p->files.empty()) row(tr("File size"), sizeText(p->size()));
+    if (!p->files.empty()) row(tr("File size"), sizeText(p->size()) + (p->sizeLater() > 0 ? QStringLiteral(" + ") + tr("3D models %1").arg(sizeText(p->sizeLater())) : QString()));
     row(tr("Licence"), safe(p->licence));
     const QString source = q(p->source);
     row(tr("Source"), source.startsWith(QLatin1String("https://")) ? QStringLiteral("<a href='%1'>%2</a>").arg(source.section(QLatin1Char(' '), 0, 0).toHtmlEscaped(), source.toHtmlEscaped()) : source.toHtmlEscaped());
@@ -570,7 +607,7 @@ ctrl3d::core::DriveShape LibraryWindow::placed(const io::Package& p, ctrl3d::cor
     if (m_coming.contains(kept)) return shape;
     m_coming.insert(kept);
     const bool installed = io::stateOf(p, m_installed) == io::PackageState::Installed;
-    QNetworkReply* reply = get(QStringLiteral("packages/") + q(p.folder()) + QLatin1Char('/') + q(path), file->size);
+    QNetworkReply* reply = get(p, *file);
     connect(reply, &QNetworkReply::finished, this, [this, reply, kept, here, installed, sum = file->sha256] {
         reply->deleteLater();
         m_coming.remove(kept);
@@ -746,7 +783,8 @@ void LibraryWindow::next() {
         m_job = std::make_unique<Job>();
         m_job->install = std::make_unique<io::PackageInstall>(m_folder.toStdString(), m_waiting.front());
         m_waiting.erase(m_waiting.begin());
-        m_job->left = m_job->install->missing();
+        m_job->every = m_models->isChecked() && !m_models->isHidden();
+        m_job->left = m_job->install->missing(m_job->every);
         for (const io::PackageFile& each : m_job->left) m_job->total += each.size;
         m_bar->show(), m_cancel->show();
         m_download->setEnabled(false), m_remove->setEnabled(false);
@@ -757,7 +795,7 @@ void LibraryWindow::next() {
     while (!job.left.empty() && static_cast<int>(job.running.size()) < kAtOnce) {
         const io::PackageFile file = job.left.front();
         job.left.erase(job.left.begin());
-        QNetworkReply* reply = get(QStringLiteral("packages/") + q(job.install->package().folder()) + QLatin1Char('/') + q(file.path), file.size);
+        QNetworkReply* reply = get(job.install->package(), file);
         job.running.push_back(reply);
         connect(reply, &QNetworkReply::finished, this, [this, reply, file] {
             reply->deleteLater();
