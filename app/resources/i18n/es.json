@@ -6812,5 +6812,21 @@
  "Levelling foot": "Pie nivelador",
  "Swivel castor": "Rueda giratoria",
  "Rubber buffer": "Tope de goma",
- "Clamping element %1": "Anillo de fijación %1"
+ "Clamping element %1": "Anillo de fijación %1",
+ "Work Out the Buckling": "Calcular el pandeo",
+ "The stresses, and how many times these loads the part carries before it gives way sideways": "Las tensiones, y cuántas veces estas cargas soporta la pieza antes de ceder de lado",
+ "These loads do not make it buckle.": "Estas cargas no la hacen pandear.",
+ "Buckling %1: at %2 times the loads": "Pandeo %1: a %2 veces las cargas",
+ "It buckles at %1 times these loads": "Pandea a %1 veces estas cargas",
+ "This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.": "Vale para una pieza recta cargada en su centro. Una real cede antes: exija al menos 3.",
+ "With guards over the points that draw in": "Con resguardos en los puntos de atrapamiento",
+ "the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)": "los resguardos cierran la parte inferior, los extremos y las correas de los rodillos; lo que la propia carga atrape entre ella y un bastidor, y el extremo del eje, debe examinarse en la máquina (EN 619, EN 620)",
+ "Bottom cover": "Cubierta inferior",
+ "Head guard": "Resguardo de cabeza",
+ "Tail guard": "Resguardo de cola",
+ "Guard of the poly-V belts": "Resguardo de las correas poly-V",
+ "Steel disc coupling, no play": "Acoplamiento de láminas de acero, sin juego",
+ "two packs of discs with a spacer between them take a small offset of the shafts besides an angle": "dos paquetes de láminas con un separador entre ellos admiten, además de un ángulo, un pequeño desplazamiento de los ejes",
+ "Disc coupling": "Acoplamiento de láminas",
+ "the rollers beside the drive meet the screws of its bearings: a wider pitch": "los rodillos junto al accionamiento chocan con los tornillos de sus rodamientos: un paso mayor"
 }

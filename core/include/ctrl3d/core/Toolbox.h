@@ -71,6 +71,7 @@ enum class ToolboxKind {
     TaperPin, SplitPin, IndexPlunger, ToggleClamp, ClampingLever,
     EyeBolt, EyeNut, GreaseNipple, PullHandle, StarKnob,
     Handwheel, Hinge, LevellingFoot, Castor, RubberBuffer,
+    DiscCoupling,
 };
 
 enum class ToolboxGroup { Screws, Nuts, Washers, Pins, Rings, Bearings, Units, Profiles, Motors, Gearboxes,

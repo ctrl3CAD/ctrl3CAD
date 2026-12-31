@@ -199,6 +199,17 @@ TEST_CASE("A shaft by the formulas of a beam", "[machine]") {
     CHECK(study("shaft", {{"diameters", "30 40"}, {"lengths", "100"}})->report()->worst > 1.0);
 }
 
+TEST_CASE("Steel disc couplings", "[machine]") {
+    // 60 N·m with some shocks and a fifth over: 100.8, so the one of 120; twice that at the start.
+    auto one = study("coupling", {{"kind", "disc"}, {"shaft_a", "28"}, {"torque", "60"}, {"peak", "150"}, {"speed", "1450"}});
+    REQUIRE(one->design());
+    const auto r = one->report();
+    CHECK((r->title + r->subtitle).find("120 Nm - 28") != std::string::npos);
+    CHECK(use(*r, "Torque with its factors") == Approx(60.0 * 1.4 * 1.2 / 120.0));
+    CHECK(use(*r, "Largest torque") == Approx(150.0 * 1.2 / 240.0));
+    CHECK_FALSE(study("coupling", {{"kind", "disc"}, {"shaft_a", "70"}})->design());
+}
+
 TEST_CASE("Machine elements against the tables", "[machine]") {
     // VDI 2230 table A1: M12 - 8.8 with µ 0.12 has 43.0 kN and 84 N·m.
     const auto bolt = study("preloaded_bolt", {{"size", "M12"}, {"strength", "8.8"}, {"friction", "0.12"}})->report();
@@ -235,7 +246,8 @@ TEST_CASE("Machine elements as solids", "[machine][models]") {
         {"disc_springs", {{"same_way", "2"}, {"packets", "3"}}}, {"pneumatic_cylinder", {{"stroke", "50"}}}, {"pneumatic_cylinder", {{"cylinder", "ISO 6432 - 25"}, {"stroke", "25"}, {"mounting", "front"}}},
         {"machine_fence", {{"length", "1800"}, {"depth", "1200"}, {"height", "1400"}, {"mesh", "100"}, {"back", "false"}}},
         {"conveyor_design", {{"length", "1200"}, {"width", "200"}}}, {"conveyor_design", {{"kind", "rollers"}, {"length", "900"}, {"width", "200"}, {"roller_pitch", "150"}}},
-        {"conveyor_design", {{"kind", "chains"}, {"length", "1500"}, {"slope", "5"}}}};
+        {"conveyor_design", {{"kind", "chains"}, {"length", "1500"}, {"slope", "5"}}},
+        {"conveyor_design", {{"length", "1000"}, {"width", "200"}, {"guards", "false"}}}};
     for (const auto& [id, values] : all) {
         INFO(id);
         std::string error;
@@ -299,6 +311,18 @@ TEST_CASE("Strength of a part by finite elements", "[machine][stress]") {
     REQUIRE(swing.frequencies.size() == 2);
     CHECK(swing.frequencies[0] == Approx(835.5).epsilon(0.01));
     CHECK(swing.shapes[0].size() == mesh.positions.size());
+    // Pressed along itself it buckles by Euler, both ways alike; pulled it does not.
+    in.modes = 0, in.buckles = 2, in.loads = {{{faceNear(plain, {100, 0, 0})}, {-1000, 0, 0}, 0.0}};
+    const auto pressed = partStress(mesh, in);
+    REQUIRE(pressed.buckling.size() == 2);
+    const double euler = 9.8696 * 210000.0 * (1e4 / 12.0) / (4.0 * 1e4) / 1000.0;
+    CHECK(pressed.buckling[0] == Approx(euler).epsilon(0.02));
+    CHECK(pressed.buckling[1] == Approx(euler).epsilon(0.02));
+    CHECK(pressed.buckled[0].size() == mesh.positions.size());
+    CHECK(pressed.worst > 0.0);
+    in.loads[0].force = {1000, 0, 0};
+    CHECK(partStress(mesh, in).buckling.empty());
+    in.buckles = 0;
     // What cannot be worked out says why.
     in.modes = 0, in.held.clear();
     CHECK(partStress(mesh, in).error == "no face is held");

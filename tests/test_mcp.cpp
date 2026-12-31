@@ -685,7 +685,7 @@ TEST_CASE("the pieces of a welded frame through the server") {
 TEST_CASE("the toolbox through the server: list, part, standard") {
     Server server;
     const json list = call(server, "toolbox_list");
-    REQUIRE(list["kinds"].size() == 90);
+    REQUIRE(list["kinds"].size() == 91);
     CHECK(list["kinds"][0]["kind"] == "hex_bolt");
     const json washer = call(server, "toolbox_part", {{"kind", "washer"}, {"size", "M8"}, {"standard", "din"}});
     CHECK(washer["document"]["name"] == "DIN 125 - M8");

@@ -491,6 +491,62 @@ void turnToDiagonal(std::vector<double>& A, std::vector<double>& V, std::size_t 
     }
 }
 
+// The stresses in the bricks stiffen what is pulled and soften what is pressed: K u = -G u / factor.
+struct Softened {
+    const Grid& g;
+    std::vector<std::array<float, 36>> of;  // each brick's, the lower triangle of 8 by 8
+
+    Softened(const Grid& grid, const Brick& brick, const Field& u) : g(grid), of(grid.nodes.size()) {
+        const double p = 1.0 / std::sqrt(3.0);
+        double dN[8][8][3], N[8][8];
+        for (int q = 0; q < 8; ++q) {
+            const double x = q & 1 ? p : -p, y = q & 2 ? p : -p, z = q & 4 ? p : -p;
+            Brick::shape(x, y, z, g.h, dN[q]);
+            for (int n = 0; n < 8; ++n) N[q][n] = (1 + (n & 1 ? x : -x)) * (1 + (n & 2 ? y : -y)) * (1 + (n & 4 ? z : -z)) / 8.0;
+        }
+        for (std::size_t e = 0; e < of.size(); ++e) {
+            double x[24], corner[8][6]{};
+            for (std::size_t n = 0; n < 8; ++n)
+                for (std::size_t a = 0; a < 3; ++a) x[3 * n + a] = u[3 * static_cast<std::size_t>(g.nodes[e][n]) + a];
+            for (int n = 0; n < 8; ++n) {
+                double strain[6]{};
+                for (int i = 0; i < 6; ++i)
+                    for (int c = 0; c < 24; ++c) strain[i] += brick.strain[n][i][c] * x[c];
+                for (int i = 0; i < 6; ++i)
+                    for (int j = 0; j < 6; ++j) corner[n][i] += brick.D[i][j] * strain[j];
+            }
+            double G[36]{};
+            for (int q = 0; q < 8; ++q) {
+                double s[6]{};
+                for (int n = 0; n < 8; ++n)
+                    for (int i = 0; i < 6; ++i) s[i] += N[q][n] * corner[n][i];
+                for (int a = 0, at = 0; a < 8; ++a) {
+                    const double* const d = dN[q][a];
+                    const double t[3] = {s[0] * d[0] + s[3] * d[1] + s[5] * d[2], s[3] * d[0] + s[1] * d[1] + s[4] * d[2], s[5] * d[0] + s[4] * d[1] + s[2] * d[2]};
+                    for (int b = 0; b <= a; ++b, ++at) G[at] += (t[0] * dN[q][b][0] + t[1] * dN[q][b][1] + t[2] * dN[q][b][2]) * brick.M;
+                }
+            }
+            for (std::size_t i = 0; i < 36; ++i) of[e][i] = static_cast<float>(-G[i] * g.fill[e]);
+        }
+    }
+    void times(const Field& u, const std::vector<char>& held, Field& out) const {
+        std::fill(out.begin(), out.end(), 0.0);
+        inBlocks(g, [&](std::size_t from, std::size_t to) {
+            for (std::size_t e = from; e < to; ++e)
+                for (std::size_t a = 0, at = 0; a < 8; ++a)
+                    for (std::size_t b = 0; b <= a; ++b, ++at) {
+                        const std::size_t A = 3 * static_cast<std::size_t>(g.nodes[e][a]), B = 3 * static_cast<std::size_t>(g.nodes[e][b]);
+                        for (std::size_t i = 0; i < 3; ++i) {
+                            out[A + i] += of[e][at] * u[B + i];
+                            if (a != b) out[B + i] += of[e][at] * u[A + i];
+                        }
+                    }
+        });
+        for (std::size_t n = 0; n < held.size(); ++n)
+            if (held[n]) out[3 * n] = out[3 * n + 1] = out[3 * n + 2] = 0.0;
+    }
+};
+
 }  // namespace
 
 const std::vector<StressSteel>& stressMaterials() {
@@ -758,7 +814,8 @@ StressResult partStress(const Mesh& mesh, const StressInput& in) {
     }
     if (std::all_of(f.begin(), f.end(), [](double each) { return each == 0.0; })) return fail("there is no load");
     Field u(dofs, 0.0);
-    out.steps = system.solve(f, u, 1e-7, in.progress);
+    const double own = in.buckles > 0 ? 0.1 : 1.0;  // the stresses' part of the whole work
+    out.steps = system.solve(f, u, 1e-7, in.progress ? [&](double part) { return in.progress(own * part); } : std::function<bool(double)>{});
     if (out.steps == -1) return fail("stopped");
     if (out.steps < 0) return fail("the equations could not be solved: is every piece of the body held?");
 
@@ -808,6 +865,95 @@ StressResult partStress(const Mesh& mesh, const StressInput& in) {
         if (value > out.worst) out.worst = value, out.worstAt = p;
         if (!near && value > out.worstAway) out.worstAway = value, out.worstAwayAt = p;
         if (far > out.largest) out.largest = far, out.largestAt = p;
+    }
+    if (in.buckles > 0) {
+        // The shapes the stresses bend most, over and over. A body that is pulled here and pressed there
+        // has some that buckle under the loads turned round as well: they come out below zero.
+        const Softened soft(g, brick, u);
+        const std::size_t want = static_cast<std::size_t>(std::min(in.buckles, 10)), m = want + 5;
+        std::vector<Field> X(m, Field(dofs, 0.0));
+        unsigned seed = 54321;
+        for (std::size_t j = 0; j < m; ++j)
+            for (std::size_t n = 0; n < g.at.size(); ++n)
+                for (std::size_t a = 0; a < 3; ++a) {
+                    seed = seed * 1103515245u + 12345u;
+                    double wave = 1.0;
+                    for (std::size_t b = 0; b < 3; ++b) wave *= std::cos(kPi * static_cast<double>((j + b) % 4) * (g.at[n][b] - g.low[b]) / (g.h[b] * g.n[b]));
+                    X[j][3 * n + a] = held[n] ? 0.0 : (j % 3 == a ? wave : 0.1) + 0.2 * ((seed >> 16 & 1023) / 1023.0 - 0.5);
+                }
+        std::vector<double> part(m, 0.0), before(want, 0.0);  // 1 / factor
+        std::vector<std::size_t> pressed;
+        constexpr int kRounds = 24;
+        constexpr double kFar = 1000.0;  // so many times the loads is no answer about buckling any more: it yields long before
+        for (int round = 0; round < kRounds; ++round) {
+            std::vector<Field> Y(m, Field(dofs, 0.0));
+            Field rhs(dofs);
+            for (std::size_t j = 0; j < m; ++j) {
+                soft.times(X[j], held, rhs);
+                if (round > 0) {
+                    for (std::size_t i = 0; i < dofs; ++i) Y[j][i] = X[j][i] * part[j];
+                }
+                const int steps = system.solve(rhs, Y[j], round < 2 ? 1e-3 : 1e-5, {});
+                if (steps < 0) return fail("the equations could not be solved: is every piece of the body held?");
+                out.steps += steps;
+                if (in.progress && !in.progress(own + (1.0 - own) * (round + static_cast<double>(j) / static_cast<double>(m)) / kRounds)) return fail("stopped");
+            }
+            std::vector<double> A(m * m), B(m * m);
+            Field KY(dofs), GY(dofs);
+            for (std::size_t i = 0; i < m; ++i) {
+                system.times(Y[i], KY);
+                soft.times(Y[i], held, GY);
+                for (std::size_t j = 0; j < m; ++j) {
+                    A[i * m + j] = std::inner_product(KY.begin(), KY.end(), Y[j].begin(), 0.0);
+                    B[i * m + j] = std::inner_product(GY.begin(), GY.end(), Y[j].begin(), 0.0);
+                }
+            }
+            std::vector<double> scale(m), Q, W, S(m * m), C(m * m, 0.0);
+            for (std::size_t i = 0; i < m; ++i) scale[i] = A[i * m + i] > 0.0 ? 1.0 / std::sqrt(A[i * m + i]) : 0.0;
+            for (std::size_t i = 0; i < m; ++i)
+                for (std::size_t j = 0; j < m; ++j) A[i * m + j] *= scale[i] * scale[j], B[i * m + j] *= scale[i] * scale[j];
+            turnToDiagonal(A, Q, m);
+            for (std::size_t i = 0; i < m; ++i)
+                for (std::size_t j = 0; j < m; ++j) S[i * m + j] = A[j * m + j] > 1e-12 ? Q[i * m + j] / std::sqrt(A[j * m + j]) : 0.0;
+            for (std::size_t i = 0; i < m; ++i)
+                for (std::size_t j = 0; j < m; ++j)
+                    for (std::size_t k = 0; k < m; ++k)
+                        for (std::size_t l = 0; l < m; ++l) C[i * m + j] += S[k * m + i] * B[k * m + l] * S[l * m + j];
+            turnToDiagonal(C, W, m);
+            // The largest first, whichever way: those are the ones that stay.
+            std::vector<std::size_t> order(m);
+            std::iota(order.begin(), order.end(), std::size_t{0});
+            std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return std::fabs(C[a * m + a]) > std::fabs(C[b * m + b]); });
+            for (std::size_t j = 0; j < m; ++j) {
+                part[j] = C[order[j] * m + order[j]];
+                std::fill(X[j].begin(), X[j].end(), 0.0);
+                for (std::size_t k = 0; k < m; ++k) {
+                    double c = 0.0;
+                    for (std::size_t l = 0; l < m; ++l) c += S[k * m + l] * W[l * m + order[j]];
+                    c *= scale[k];
+                    for (std::size_t d = 0; d < dofs; ++d) X[j][d] += c * Y[k][d];
+                }
+            }
+            pressed.clear();
+            for (std::size_t j = 0; j < m && pressed.size() < want; ++j)
+                if (part[j] > 1e-4 * std::fabs(part[0]) && part[j] > 0.0) pressed.push_back(j);
+            double change = pressed.empty() ? 1.0 : 0.0;
+            for (std::size_t j = 0; j < pressed.size(); ++j) {
+                // The least factor counts; those after it may be a little rough.
+                change = std::max(change, std::fabs(part[pressed[j]] - before[j]) / part[pressed[j]] / (j == 0 ? 1.0 : 10.0));
+                before[j] = part[pressed[j]];
+            }
+            if ((round > 2 && change < 1e-3) || (round > 8 && pressed.empty()) || (round > 4 && std::fabs(part[0]) * kFar < 1.0)) break;
+        }
+        for (const std::size_t j : pressed) {
+            if (part[j] * kFar < 1.0) continue;
+            auto shape = movedOf(X[j]);
+            float big = 1e-30f;
+            for (std::size_t i = 0; i < points; ++i) big = std::max(big, std::hypot(shape[3 * i], shape[3 * i + 1], shape[3 * i + 2]));
+            for (float& each : shape) each /= big;
+            out.buckling.push_back(1.0 / part[j]);
+            out.buckled.push_back(std::move(shape));
+        }
     }
     if (in.progress) in.progress(1.0);
     return out;

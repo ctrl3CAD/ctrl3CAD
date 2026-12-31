@@ -222,6 +222,7 @@
     <file alias="shaft_collar.png">toolbox/shaft_collar.png</file>
     <file alias="locking_assembly.png">toolbox/locking_assembly.png</file>
     <file alias="bellows_coupling.png">toolbox/bellows_coupling.png</file>
+    <file alias="disc_coupling.png">toolbox/disc_coupling.png</file>
     <file alias="shaft_seal.png">toolbox/shaft_seal.png</file>
     <file alias="o_ring.png">toolbox/o_ring.png</file>
     <file alias="compression_spring.png">toolbox/compression_spring.png</file>

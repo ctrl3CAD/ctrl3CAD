@@ -6812,5 +6812,21 @@
  "Levelling foot": "Stellfuß",
  "Swivel castor": "Lenkrolle",
  "Rubber buffer": "Gummipuffer",
- "Clamping element %1": "Spannsatz %1"
+ "Clamping element %1": "Spannsatz %1",
+ "Work Out the Buckling": "Knicken berechnen",
+ "The stresses, and how many times these loads the part carries before it gives way sideways": "Die Spannungen, und das Wievielfache dieser Lasten das Teil trägt, bevor es seitlich ausweicht",
+ "These loads do not make it buckle.": "Unter diesen Lasten knickt es nicht.",
+ "Buckling %1: at %2 times the loads": "Knicken %1: beim %2-Fachen der Lasten",
+ "It buckles at %1 times these loads": "Es knickt beim %1-Fachen dieser Lasten",
+ "This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.": "Das gilt für ein gerades, mittig belastetes Teil. Ein wirkliches weicht früher aus: mindestens 3 verlangen.",
+ "With guards over the points that draw in": "Mit Schutz an den Einzugsstellen",
+ "the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)": "der Schutz schließt die Unterseite, die Enden und die Riemen der Rollen; was die Last selbst zwischen sich und einem Rahmen einzieht, und das Wellenende sind an der Maschine zu beurteilen (EN 619, EN 620)",
+ "Bottom cover": "Untere Abdeckung",
+ "Head guard": "Schutz am Kopf",
+ "Tail guard": "Schutz am Ende",
+ "Guard of the poly-V belts": "Schutz der Poly-V-Riemen",
+ "Steel disc coupling, no play": "Stahllamellenkupplung, spielfrei",
+ "two packs of discs with a spacer between them take a small offset of the shafts besides an angle": "zwei Lamellenpakete mit einem Zwischenstück nehmen außer einem Winkel auch einen kleinen Versatz der Wellen auf",
+ "Disc coupling": "Lamellenkupplung",
+ "the rollers beside the drive meet the screws of its bearings: a wider pitch": "die Rollen neben dem Antrieb stoßen an die Schrauben seiner Lager: größere Teilung"
 }

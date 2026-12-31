@@ -6812,5 +6812,21 @@
  "Levelling foot": "Piede livellante",
  "Swivel castor": "Ruota girevole",
  "Rubber buffer": "Paracolpi in gomma",
- "Clamping element %1": "Calettatore %1"
+ "Clamping element %1": "Calettatore %1",
+ "Work Out the Buckling": "Calcola l'instabilità",
+ "The stresses, and how many times these loads the part carries before it gives way sideways": "Le tensioni, e quante volte questi carichi la parte sopporta prima di cedere di lato",
+ "These loads do not make it buckle.": "Questi carichi non la rendono instabile.",
+ "Buckling %1: at %2 times the loads": "Instabilità %1: a %2 volte i carichi",
+ "It buckles at %1 times these loads": "Cede di lato a %1 volte questi carichi",
+ "This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.": "Vale per una parte diritta caricata al centro. Una reale cede prima: richiedere almeno 3.",
+ "With guards over the points that draw in": "Con ripari nei punti di trascinamento",
+ "the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)": "i ripari chiudono il lato inferiore, le estremità e le cinghie dei rulli; ciò che il carico stesso trascina tra sé e un telaio, e l'estremità dell'albero, va esaminato sulla macchina (EN 619, EN 620)",
+ "Bottom cover": "Copertura inferiore",
+ "Head guard": "Riparo di testa",
+ "Tail guard": "Riparo di coda",
+ "Guard of the poly-V belts": "Riparo delle cinghie poly-V",
+ "Steel disc coupling, no play": "Giunto a lamelle d'acciaio, senza gioco",
+ "two packs of discs with a spacer between them take a small offset of the shafts besides an angle": "due pacchi di lamelle con un distanziale tra loro ammettono, oltre a un angolo, un piccolo disassamento degli alberi",
+ "Disc coupling": "Giunto a lamelle",
+ "the rollers beside the drive meet the screws of its bearings: a wider pitch": "i rulli accanto all'azionamento urtano le viti dei suoi cuscinetti: un passo maggiore"
 }

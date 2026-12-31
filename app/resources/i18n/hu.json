@@ -6812,5 +6812,21 @@
  "Levelling foot": "Szintezőláb",
  "Swivel castor": "Forgó görgő",
  "Rubber buffer": "Gumiütköző",
- "Clamping element %1": "Szorítógyűrű %1"
+ "Clamping element %1": "Szorítógyűrű %1",
+ "Work Out the Buckling": "Kihajlás számítása",
+ "The stresses, and how many times these loads the part carries before it gives way sideways": "A feszültségek, és hogy e terhelések hányszorosát bírja az alkatrész, mielőtt oldalra kitér",
+ "These loads do not make it buckle.": "E terhelések alatt nem hajlik ki.",
+ "Buckling %1: at %2 times the loads": "Kihajlás %1: a terhelések %2-szeresénél",
+ "It buckles at %1 times these loads": "E terhelések %1-szeresénél kihajlik",
+ "This holds for a straight part loaded in its middle. A real one gives way sooner: want at least 3.": "Ez egyenes, középen terhelt alkatrészre érvényes. A valódi hamarabb kitér: legalább 3 legyen.",
+ "With guards over the points that draw in": "Védőburkolattal a behúzási helyeken",
+ "the guards close the underside, the ends and the belts of the rollers; what the load itself draws in between it and a frame, and the shaft's end, is to be looked at on the machine (EN 619, EN 620)": "a burkolatok lezárják az alját, a végeket és a görgők szíjait; amit maga a teher húz be önmaga és egy keret közé, valamint a tengely végét a gépen kell megítélni (EN 619, EN 620)",
+ "Bottom cover": "Alsó burkolat",
+ "Head guard": "A fej védőburkolata",
+ "Tail guard": "A vég védőburkolata",
+ "Guard of the poly-V belts": "A poly-V szíjak védőburkolata",
+ "Steel disc coupling, no play": "Acéllemezes tengelykapcsoló, játékmentes",
+ "two packs of discs with a spacer between them take a small offset of the shafts besides an angle": "két lemezcsomag a köztük lévő közdarabbal a szögeltérésen kívül a tengelyek kis eltolódását is felveszi",
+ "Disc coupling": "Lemezes tengelykapcsoló",
+ "the rollers beside the drive meet the screws of its bearings: a wider pitch": "a hajtás melletti görgők a csapágyak csavarjaiba ütköznek: nagyobb osztás kell"
 }

@@ -30,6 +30,7 @@ struct StressInput {
     std::vector<StressLoad> loads;
     std::array<double, 3> gravity{};       // m/s²
     int cells = 60000;                     // bricks wished in the body
+    int buckles = 0;                       // ways of buckling wished, worked out after the stresses
     int modes = 0;                         // natural frequencies wished; the loads are then left out
     std::function<bool(double)> progress;  // 0 to 1; false: stop
 };
@@ -45,6 +46,9 @@ struct StressResult {
     double mass = 0.0;                     // kg
     double cell = 0.0;                     // a brick's edge, mm
     int cells = 0, steps = 0;
+    // How many times the loads the body carries before it buckles, the least first; none: over 1000 times, or they only pull.
+    std::vector<double> buckling;
+    std::vector<std::vector<float>> buckled;  // the shape of each, as those below
     std::vector<double> frequencies;       // Hz
     std::vector<std::vector<float>> shapes;  // of each: x, y, z of every point, the largest 1
 };

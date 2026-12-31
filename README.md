@@ -2,7 +2,7 @@
 
 A free mechanical 3D CAD program for Windows, Linux and macOS: parts, assemblies, drawings, sheet metal, weldments and steel structures, piping, motion and robots in one program. It handles the way mechanical engineers are used to, runs on Qt 6 and Open CASCADE, and everything in it can also be driven by an AI agent or a script over MCP.
 
-State: version 0.2.0, under active development. Until 1.0 every release is a pre-release.
+State: version 0.3.0, under active development. Until 1.0 every release is a pre-release.
 
 Licence: **GNU LGPL 2.1 or later**. Author: Palo Krnáč.
 

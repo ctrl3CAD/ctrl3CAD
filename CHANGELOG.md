@@ -2,7 +2,7 @@
 
 Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions and PATCH fixes, and the file format can change between MINOR versions. The manual in `docs/` describes the functions in full.
 
-## Unreleased
+## 0.3.0
 
 ### Name and licence
 - The program is now called ctrl3CAD, before it was ctrl3D. Files (`.ctrl3d`, `.ctrl3dasm`, `.ctrl3ddrw`), settings, the library and the name of the executable stay as they were. OPC UA nodes are called `ctrl3CAD.<name>`.
@@ -14,10 +14,10 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - MCP: `chain`, `belt`, `lift_chain`, `cable_carrier`.
 
 ### Machine elements
-- A Machine tab with what a machine is built of, worked out and modelled: shafts (DIN 743, deflection, critical speed, workshop drawing), bearing life (ISO 281), keys, press fits, splines, clamping elements, couplings, preloaded bolts (VDI 2230), O-ring grooves, springs, gas springs, shock absorbers, pneumatic cylinders, grippers and suction cups.
-- Belt, roller and chain conveyors from length, width, load and speed, with a geared motor chosen from the library, legs, drive and drawing.
+- A Machine tab with what a machine is built of, worked out and modelled: shafts (DIN 743, deflection, critical speed, workshop drawing), bearing life (ISO 281), keys, press fits, splines, clamping elements, jaw, bellows and disc couplings, preloaded bolts (VDI 2230), O-ring grooves, springs, gas springs, shock absorbers, pneumatic cylinders, grippers and suction cups.
+- Belt, roller and chain conveyors from length, width, load and speed, with a geared motor chosen from the library, legs, drive, guards over the points that draw in, and drawing.
 - Machine fences with doors, safety distances (ISO 13857, ISO 13855) and tolerance chains.
-- Strength of a part by finite elements: stresses, movement and natural frequencies of the open part, its faces held and loaded.
+- Strength of a part by finite elements: stresses, movement, buckling and natural frequencies of the open part, its faces held and loaded.
 - The library has bearings of all kinds, shaft nuts, collars, seals, springs, cylinders with their mountings, grippers, clamps, plungers, handles, hinges, feet and castors.
 - A cylinder's model moves: its rod slides in the body, with a motion there and back.
 - MCP: `stress_analysis` and one tool for every machine element.
@@ -33,6 +33,7 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - An imported STEP file can be turned and shifted (MCP `import_step`: `turn`, `shift`).
 - Open takes STEP files; files on the command line or double-clicked are opened.
 - Patterns of many holes and forms are many times faster.
+- Drawings of large assemblies no longer end the program on macOS: the threads that work them out had too little stack.
 
 ### Assemblies
 - A STEP assembly can be taken apart into parts and sub-assemblies with their names and colours (MCP `import_step_assembly`).

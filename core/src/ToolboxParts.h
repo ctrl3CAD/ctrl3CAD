@@ -57,6 +57,7 @@ const BearingRow* bearingRow(ToolboxKind kind, const std::string& size);
 // The numbers of a size of the other kinds the calculations need; empty for a size there is not.
 //   LockingAssembly    shaft, bore, width, screw, how many screws
 //   BellowsCoupling    torque N·m, outside diameter, length, bore, clamp length
+//   DiscCoupling       torque N·m, outside diameter, length, bore, hub length
 //   CompressionSpring  wire, mean diameter, active coils, free length
 //   ORing              inside diameter, cord
 //   ShockAbsorber      thread, stroke, body, rod

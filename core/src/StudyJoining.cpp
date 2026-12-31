@@ -527,22 +527,26 @@ const std::vector<Jaw>& jaws() {
 class CouplingStudy : public MachineStudy {
 public:
     CouplingStudy() : MachineStudy("coupling", FIELD("Coupling"),
-                                   "A shaft coupling chosen by its torque: elastic jaw coupling (DIN 740-2: temperature, starts, shocks) or bellows coupling without play for servo drives. Finds the smallest size for the torque, both shafts and the speed.") {}
+                                   "A shaft coupling chosen by its torque: elastic jaw coupling (DIN 740-2: temperature, starts, shocks), bellows coupling without play for servo drives, or steel disc coupling without play and wear. Finds the smallest size for the torque, both shafts and the speed.") {}
     int kind = 0, shocks = 1;
     std::string jaw = "28";
     ToolboxKind bellowsKind = ToolboxKind::BellowsCoupling;
     std::string bellowsSize = "60 Nm - 25";
+    ToolboxKind discKind = ToolboxKind::DiscCoupling;
+    std::string discSize = "120 Nm - 28";
     double torque = 50, peak = 120, rpm = 1450, a = 28, b = 32, temperature = 40, starts = 30;
     std::vector<SteelField> fields() override {
         std::vector<std::string> sizes;
         for (const Jaw& each : jaws()) sizes.push_back(each.size);
         return Form()
             .group(FIELD("Coupling"))
-            .choice("kind", FIELD("Kind"), kind, {{"jaw", FIELD("Elastic jaw coupling")}, {"bellows", FIELD("Bellows coupling, no play")}})
+            .choice("kind", FIELD("Kind"), kind, {{"jaw", FIELD("Elastic jaw coupling")}, {"bellows", FIELD("Bellows coupling, no play")}, {"disc", FIELD("Steel disc coupling, no play")}})
             .text("jaw_size", FIELD("Size"), jaw, sizes)
             .when([this] { return kind == 0; })
             .profile("bellows_size", FIELD("Size"), bellowsKind, bellowsSize, {ToolboxKind::BellowsCoupling})
             .when([this] { return kind == 1; })
+            .profile("disc_size", FIELD("Size"), discKind, discSize, {ToolboxKind::DiscCoupling})
+            .when([this] { return kind == 2; })
             .group(FIELD("Drive"))
             .number("shaft_a", FIELD("Diameter of the driving shaft"), a, "mm", 3, 110, 0)
             .number("shaft_b", FIELD("Diameter of the driven shaft"), b, "mm", 3, 110, 0)
@@ -564,6 +568,8 @@ public:
         }
         return jaws()[3];
     }
+    ToolboxKind metal() const { return kind == 1 ? bellowsKind : discKind; }
+    double most() const { return kind == 2 ? 2.0 : 1.0; }  // of its torque while starting
     static double speedOfBellows(double D) { return std::min(10000.0, 35.0 * 60000.0 / (kPi * D)); }  // 35 m/s
     bool canDesign() const override { return true; }
     bool design() override {
@@ -575,10 +581,10 @@ public:
             }
             return false;
         }
-        for (const std::string& each : toolboxSizes(bellowsKind)) {
-            const auto r = toolbox::machineRow(bellowsKind, each);
-            if (std::fabs(r[3] - a) > 1e-6 || std::max(torque * shock(), peak) * 1.2 > r[0] || rpm > speedOfBellows(r[1])) continue;
-            bellowsSize = each;
+        for (const std::string& each : toolboxSizes(metal())) {
+            const auto r = toolbox::machineRow(metal(), each);
+            if (std::fabs(r[3] - a) > 1e-6 || torque * shock() * 1.2 > r[0] || peak * 1.2 > r[0] * most() || rpm > speedOfBellows(r[1])) continue;
+            (kind == 1 ? bellowsSize : discSize) = each;
             return true;
         }
         return false;
@@ -586,8 +592,8 @@ public:
     std::optional<JointReport> report(const Translate& translate) override {
         const Writer tr(translate);
         const bool elastic = kind == 0;
-        const auto r = elastic ? std::vector<double>{} : toolbox::machineRow(bellowsKind, bellowsSize);
-        JointReport out = begin(tr, elastic ? tr("Elastic jaw coupling") + " " + jaw : tr("Bellows coupling, no play") + " " + bellowsSize, elastic ? "DIN 740-2" : "");
+        const auto r = elastic ? std::vector<double>{} : toolbox::machineRow(metal(), kind == 1 ? bellowsSize : discSize);
+        JointReport out = begin(tr, elastic ? tr("Elastic jaw coupling") + " " + jaw : kind == 1 ? tr("Bellows coupling, no play") + " " + bellowsSize : tr("Steel disc coupling, no play") + " " + discSize, elastic ? "DIN 740-2" : "");
         giveFields(out, tr, fields());
         Checks checks{out};
         ReportSection s{tr("Worked out"), {}};
@@ -606,7 +612,8 @@ public:
             line(s, tr("Torque of the coupling"), "TKN", r[0], 1, "N·m");
             out.sections.push_back(std::move(s));
             checks.add(tr("Torque with its factors"), torque * shock() * 1.2, r[0], "N·m", torque * shock() * 1.2 / r[0], "");
-            checks.add(tr("Largest torque"), peak * 1.2, r[0], "N·m", peak * 1.2 / r[0], "");
+            checks.add(tr("Largest torque"), peak * 1.2, r[0] * most(), "N·m", peak * 1.2 / (r[0] * most()), "");
+            if (kind == 2) notes.push_back(FIELD("two packs of discs with a spacer between them take a small offset of the shafts besides an angle"));
             checks.add(tr("Speed"), rpm, speedOfBellows(r[1]), "min⁻¹", rpm / speedOfBellows(r[1]), "", 0);
             if (std::fabs(r[3] - a) > 1e-6) {
                 notes.push_back(FIELD("the coupling's bore is not the shaft's diameter"));
