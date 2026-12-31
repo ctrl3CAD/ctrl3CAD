@@ -3,6 +3,7 @@
 #include "ctrl3d/geom/MeshFile.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -392,6 +393,108 @@ bool writeColouredStl(const Mesh& mesh, const std::string& path) {
         out.write(reinterpret_cast<const char*>(&attribute), 2);
     }
     return static_cast<bool>(out);
+}
+
+std::string glbOf(const Mesh& mesh, std::uint32_t plain) {
+    const std::size_t count = mesh.positions.size() / 3;
+    if (count == 0 || mesh.indices.empty()) return {};
+    // A corner belongs to one face, its normal is the mean of that face's triangles about it, by their area.
+    std::vector<V3> normals(count, V3{0.0, 0.0, 0.0});
+    const auto at = [&](std::uint32_t v) { return V3{mesh.positions[3 * v], mesh.positions[3 * v + 1], mesh.positions[3 * v + 2]}; };
+    std::map<std::uint32_t, std::vector<std::uint32_t>> byColour;
+    for (std::size_t t = 0; t < mesh.indices.size() / 3; ++t) {
+        const std::uint32_t *v = &mesh.indices[3 * t], face = t < mesh.triangleFace.size() ? mesh.triangleFace[t] : 0;
+        const V3 n = cross(sub(at(v[1]), at(v[0])), sub(at(v[2]), at(v[0])));
+        if (!(norm(n) > 0.0)) continue;
+        for (int k = 0; k < 3; ++k)
+            for (int j = 0; j < 3; ++j) normals[v[k]][j] += n[j];
+        const std::uint32_t own = face < mesh.faceColor.size() ? mesh.faceColor[face] : 0;
+        auto& to = byColour[own != 0 ? own : plain];
+        to.insert(to.end(), v, v + 3);
+    }
+    if (byColour.empty()) return {};
+    V3 low{1e300, 1e300, 1e300}, high{-1e300, -1e300, -1e300};
+    for (std::uint32_t v = 0; v < count; ++v)
+        for (int j = 0; j < 3; ++j) low[j] = std::min(low[j], at(v)[j]), high[j] = std::max(high[j], at(v)[j]);
+    V3 middle{};
+    double half = 1e-6;
+    for (int j = 0; j < 3; ++j) middle[j] = (low[j] + high[j]) / 2.0, half = std::max(half, (high[j] - low[j]) / 2.0);
+
+    std::string bytes;
+    const auto put = [&](auto value) { bytes.append(reinterpret_cast<const char*>(&value), sizeof value); };
+    const auto even = [](std::string& text, char with) {
+        while (text.size() % 4 != 0) text += with;
+    };
+    std::ostringstream views, accessors, primitives, materials;
+    int view = 0, accessor = 0, material = 0;
+    const auto viewed = [&](std::size_t from, int target, int stride) {
+        views << (view ? "," : "") << "{\"buffer\":0,\"byteOffset\":" << from << ",\"byteLength\":" << bytes.size() - from << ",\"target\":" << target;
+        if (stride > 0) views << ",\"byteStride\":" << stride;
+        views << "}";
+        return view++;
+    };
+    for (const auto& [colour, corners] : byColour) {
+        std::vector<std::uint32_t> remap(count, UINT32_MAX), used, indices;
+        for (const std::uint32_t v : corners) {
+            if (remap[v] == UINT32_MAX) remap[v] = static_cast<std::uint32_t>(used.size()), used.push_back(v);
+            indices.push_back(remap[v]);
+        }
+        std::size_t from = bytes.size();
+        int least[3] = {32767, 32767, 32767}, most[3] = {-32767, -32767, -32767};
+        for (const std::uint32_t v : used) {
+            for (int j = 0; j < 3; ++j) {
+                const int c = static_cast<int>(std::lround((at(v)[j] - middle[j]) / half * 32767.0));
+                least[j] = std::min(least[j], c), most[j] = std::max(most[j], c);
+                put(static_cast<std::int16_t>(c));
+            }
+            put(static_cast<std::int16_t>(0));
+        }
+        const int corner = viewed(from, 34962, 8);
+        from = bytes.size();
+        for (const std::uint32_t v : used) {
+            const double l = norm(normals[v]);
+            for (int j = 0; j < 3; ++j) put(static_cast<std::int8_t>(l > 0.0 ? std::lround(normals[v][j] / l * 127.0) : j == 2 ? 127 : 0));
+            put(static_cast<std::int8_t>(0));
+        }
+        const int normal = viewed(from, 34962, 4);
+        from = bytes.size();
+        const bool small = used.size() < 65535;
+        for (const std::uint32_t i : indices) small ? put(static_cast<std::uint16_t>(i)) : put(i);
+        const int index = viewed(from, 34963, 0);
+        even(bytes, '\0');
+        accessors << (accessor ? "," : "") << "{\"bufferView\":" << corner << ",\"componentType\":5122,\"normalized\":true,\"count\":" << used.size() << ",\"type\":\"VEC3\",\"min\":[" << least[0] << "," << least[1] << "," << least[2] << "],\"max\":[" << most[0] << ","
+                  << most[1] << "," << most[2] << "]},{\"bufferView\":" << normal << ",\"componentType\":5120,\"normalized\":true,\"count\":" << used.size() << ",\"type\":\"VEC3\"},{\"bufferView\":" << index
+                  << ",\"componentType\":" << (small ? 5123 : 5125) << ",\"count\":" << indices.size() << ",\"type\":\"SCALAR\"}";
+        primitives << (material ? "," : "") << "{\"attributes\":{\"POSITION\":" << accessor << ",\"NORMAL\":" << accessor + 1 << "},\"indices\":" << accessor + 2 << ",\"material\":" << material << "}";
+        // glTF wants its colours linear.
+        const auto linear = [&](int shift) {
+            const double c = ((colour >> shift) & 0xFFu) / 255.0;
+            return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+        };
+        materials << (material ? "," : "") << "{\"doubleSided\":true,\"pbrMetallicRoughness\":{\"baseColorFactor\":[" << linear(16) << "," << linear(8) << "," << linear(0) << ",1],\"metallicFactor\":0.2,\"roughnessFactor\":0.6}}";
+        accessor += 3, ++material;
+    }
+    const double scale = half / 1000.0;
+    std::ostringstream head;
+    head.precision(9);
+    head << "{\"asset\":{\"version\":\"2.0\",\"generator\":\"ctrl3CAD\"},\"extensionsUsed\":[\"KHR_mesh_quantization\"],\"extensionsRequired\":[\"KHR_mesh_quantization\"],\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"scale\":[" << scale << "," << scale << "," << scale
+         << "],\"translation\":[" << middle[0] / 1000.0 << "," << middle[1] / 1000.0 << "," << middle[2] / 1000.0 << "]}],\"meshes\":[{\"primitives\":[" << primitives.str() << "]}],\"materials\":[" << materials.str() << "],\"accessors\":[" << accessors.str() << "],\"bufferViews\":["
+         << views.str() << "],\"buffers\":[{\"byteLength\":" << bytes.size() << "}]}";
+    std::string json = head.str(), out;
+    even(json, ' ');
+    const auto word = [&](std::uint32_t value) { out.append(reinterpret_cast<const char*>(&value), 4); };
+    word(0x46546C67u), word(2u), word(static_cast<std::uint32_t>(12 + 8 + json.size() + 8 + bytes.size()));
+    word(static_cast<std::uint32_t>(json.size())), word(0x4E4F534Au);
+    out += json;
+    word(static_cast<std::uint32_t>(bytes.size())), word(0x004E4942u);
+    return out + bytes;
+}
+
+bool writeGlb(const Mesh& mesh, const std::string& path, std::uint32_t plain) {
+    const std::string bytes = glbOf(mesh, plain);
+    if (bytes.empty()) return false;  // no empty file that looks like a model
+    std::ofstream out(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+    return static_cast<bool>(out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())).flush());
 }
 
 }  // namespace ctrl3d::geom

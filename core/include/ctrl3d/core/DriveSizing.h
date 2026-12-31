@@ -165,6 +165,9 @@ struct DriveShape {
 };
 
 // Motors and gearboxes with their makers' own values.
+// What the maker offers it with, name and value: "Feedback", "Resolver".
+using ProductOptions = std::vector<std::pair<std::string, std::string>>;
+
 struct CatalogueMotor {
     std::string name, maker, source;
     bool stepper = false;       // then 'rated' is its holding torque
@@ -179,6 +182,7 @@ struct CatalogueMotor {
     DriveShape shape;
     // The same motor with other mountings, by what its name gets for each ("B3", "B5"); 'shape' is the first.
     std::vector<std::pair<std::string, DriveShape>> forms;
+    ProductOptions options;
 };
 struct CatalogueGearbox {
     std::string name, maker, source;
@@ -189,6 +193,7 @@ struct CatalogueGearbox {
     double speed = 0.0, fastest = 0.0;               // rpm at its input, always and at most
     double mass = 0.0;
     DriveShape shape;
+    ProductOptions options;
 };
 struct DriveCatalogue {
     std::vector<CatalogueMotor> motors;

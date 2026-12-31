@@ -121,7 +121,15 @@ std::string folded(const std::string& utf8) {
 
 std::int64_t Package::size() const {
     std::int64_t out = 0;
-    for (const PackageFile& each : files) out += each.size;
+    for (const PackageFile& each : files)
+        if (!each.later) out += each.size;
+    return out;
+}
+
+std::int64_t Package::sizeLater() const {
+    std::int64_t out = 0;
+    for (const PackageFile& each : files)
+        if (each.later) out += each.size;
     return out;
 }
 
@@ -175,6 +183,14 @@ std::optional<PackageIndex> readPackageIndex(const std::string& text, std::strin
     if (j["format"].get<int>() > kIndexFormat) return refuse("the library is made for a newer version of the program");
     PackageIndex out;
     out.updated = textOf(j, "updated");
+    std::unordered_map<std::string, std::string> stores;
+    if (const auto all = j.find("stores"); all != j.end() && all->is_object())
+        for (const auto& [name, address] : all->items()) {
+            std::string at = address.is_string() ? address.get<std::string>() : std::string();
+            const bool beside = at.find(':') == std::string::npos && !at.starts_with("/") && at.find('\\') == std::string::npos;
+            if (at.empty() || (!at.starts_with("https://") && !beside)) continue;
+            stores[name] = at.back() == '/' ? at : at + "/";
+        }
     std::set<std::string> known;
     for (const json& each : j["packages"]) {
         std::string why;
@@ -196,6 +212,15 @@ std::optional<PackageIndex> readPackageIndex(const std::string& text, std::strin
                 if (!plainPath(one.path) || !sum || one.size < 0 || one.size > kMostBytes || !paths.insert(folded(one.path)).second) {
                     good = false;
                     break;
+                }
+                if (const auto later = f.find("later"); later != f.end() && later->is_boolean()) one.later = later->get<bool>() && one.path != "package.json";
+                if (const std::string store = textOf(f, "store"); !store.empty()) {
+                    const auto at = stores.find(store);
+                    if (at == stores.end() || !one.later) {
+                        good = false;
+                        break;
+                    }
+                    one.from = at->second + p->id + "/" + (one.path.starts_with("models/") ? one.path.substr(7) : one.path);
                 }
                 p->files.push_back(std::move(one));
             }
@@ -305,10 +330,10 @@ PackageInstall::~PackageInstall() {
     fs::remove_all(pathOf(m_beside), code);
 }
 
-std::vector<PackageFile> PackageInstall::missing() const {
+std::vector<PackageFile> PackageInstall::missing(bool every) const {
     std::vector<PackageFile> out;
     for (const PackageFile& each : m_package.files)
-        if (std::find(m_done.begin(), m_done.end(), each.path) == m_done.end()) out.push_back(each);
+        if ((every || !each.later) && std::find(m_done.begin(), m_done.end(), each.path) == m_done.end()) out.push_back(each);
     return out;
 }
 
@@ -423,6 +448,14 @@ core::DriveShape shapeOf(const json& product, const json& shared) {
     }
     return out;
 }
+// "options" of a product: what its maker offers it with.
+core::ProductOptions optionsOf(const json& product) {
+    core::ProductOptions out;
+    if (const auto all = product.find("options"); all != product.end() && all->is_object())
+        for (const auto& [name, value] : all->items())
+            if (value.is_string() && !name.empty() && out.size() < 16) out.push_back({name, value.get<std::string>()});
+    return out;
+}
 }  // namespace
 
 std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::string* error) {
@@ -455,7 +488,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             m.inertia = numberOf(each, "inertia"), m.mass = numberOf(each, "mass"), m.current = numberOf(each, "stall_current");
             m.geared = textOf(each, "type") == "geared", m.ratio = numberOf(each, "ratio");
             m.power = numberOf(each, "power"), m.ratedCurrent = numberOf(each, "rated_current"), m.brake = numberOf(each, "brake_torque");
-            m.shape = shapeFor(each);
+            m.shape = shapeFor(each), m.options = optionsOf(each);
             if (const auto forms = each.find("forms"); forms != each.end() && forms->is_array())
                 for (const json& one : *forms)
                     if (one.is_object() && !textOf(one, "name").empty()) m.forms.push_back({textOf(one, "name"), shapeFor(one)});
@@ -469,7 +502,7 @@ std::optional<core::DriveCatalogue> readDrives(const std::string& text, std::str
             g.name = textOf(each, "name"), g.maker = maker, g.source = source;
             g.ratio = numberOf(each, "ratio"), g.torque = numberOf(each, "torque"), g.peak = numberOf(each, "peak_torque"), g.efficiency = numberOf(each, "efficiency", 0.95);
             g.inertia = numberOf(each, "inertia"), g.speed = numberOf(each, "input_speed"), g.fastest = numberOf(each, "max_input_speed"), g.mass = numberOf(each, "mass");
-            g.shape = shapeFor(each);
+            g.shape = shapeFor(each), g.options = optionsOf(each);
             if (!g.name.empty() && g.ratio > 0.0 && g.torque > 0.0 && g.efficiency > 0.0 && g.efficiency <= 1.0) out.gearboxes.push_back(std::move(g));
         }
     return out;

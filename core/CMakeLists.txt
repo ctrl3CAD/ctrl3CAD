@@ -17,6 +17,7 @@ add_library(ctrl3d_core STATIC
   src/SlottedProfile.cpp
   src/DriveSizing.cpp
   src/DrivePart.cpp
+  src/ProductChoice.cpp
   src/Toolbox.cpp
   src/MachineParts.cpp
   src/SteelJoint.cpp

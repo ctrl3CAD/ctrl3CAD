@@ -36,10 +36,13 @@ public:
     void showPicture(const QPixmap& picture, const QString& words);
     // The part or assembly that is shown; empty for none.
     QString file() const { return m_file; }
+    // Writes what is shown by the ending: the model as STEP, its drawing as PDF, DXF, DWG or SVG.
+    bool saveAs(const QString& path, QString* error);
 
 private:
     void show(const ctrl3d::core::Document& model, const QString& file);
     void draw();
+    std::optional<ctrl3d::core::Document> sheet();   // the drawing of what is shown
 
     ctrl3d::core::Sheet m_sheet;
     std::unique_ptr<ctrl3d::geom::Kernel> m_kernel;

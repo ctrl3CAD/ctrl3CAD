@@ -11,7 +11,7 @@ endif()
 
 add_executable(ctrl3d_tests
   test_assembly.cpp
-  test_ifc.cpp test_structural.cpp test_packages.cpp test_product.cpp test_slotted.cpp
+  test_ifc.cpp test_structural.cpp test_packages.cpp test_product.cpp test_product_choice.cpp test_slotted.cpp
   test_collision.cpp
   test_document.cpp
   test_drawing.cpp

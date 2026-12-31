@@ -113,6 +113,11 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - ROS: import of URDF and xacro, export of a ROS 2 package, a live link over rosbridge.
 
 ### Library and render
+- Choosing a variant in Library to Download, as a maker's configurator does it: a box for size, power, torque, speed, ratio, mounting, brake and what else the maker offers; each choice leaves on the others only what goes with it (MCP `library_choose`).
+- A maker's own model is fetched when it is looked at, without downloading its package. A package can keep its models apart, in a store of its maker's; they come one by one, or all of them with *With all 3D models*.
+- Save As in Library to Download: the model as STEP, a maker's own one just as the maker gave it, or the drawing as PDF, DXF, DWG or SVG.
+- The Parker NX and SMH servo motors of the library in their variants, 1821 in all: feedback, brake, connection, protection, flange and shaft; 1031 of them with Parker's own 3D models.
+- A product's model as a small `*.glb` for web pages (MCP `library_product`, `view`).
 - Library to Download: robots, motors, gearboxes and aluminium profiles with their makers' values, searched, downloaded and updated from the program (Tools menu; MCP `library`, `drive_sizing`).
 - Every product of the library has a 3D model to turn and a drawing with its main dimensions; motors and gearboxes go into an assembly as parts (MCP `library_product`).
 - A package can carry the maker's own model of a motor or a gearbox: it is shown, drawn with its dimensions and placed instead of the simplified one, with its STEP file beside the part. The library says of every drive whether its 3D model is original or generated, can show only packages with original ones, and the part keeps it in its property *3D model*.

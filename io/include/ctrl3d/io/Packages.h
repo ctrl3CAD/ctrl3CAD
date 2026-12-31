@@ -26,6 +26,8 @@ struct PackageFile {
     std::string path;                // in the package's folder, with /
     std::int64_t size = 0;
     std::string sha256;              // 64 small hexadecimal digits
+    bool later = false;              // a maker's model that comes when it is looked at, not with the package
+    std::string from;                // the whole address of one that lies elsewhere, else empty: beside the index
 };
 struct Package {
     std::string id, name, maker, version, summary, note, licence, source;
@@ -35,7 +37,8 @@ struct Package {
     std::vector<PackageFact> facts;
     std::vector<std::string> products;  // the names of the products in it, when it holds more than one
     std::vector<PackageFile> files;
-    std::int64_t size() const;
+    std::int64_t size() const;       // of what comes with it
+    std::int64_t sizeLater() const;  // of the rest
     std::string folder() const { return category + "/" + id; }
 };
 struct PackageIndex {
@@ -43,6 +46,8 @@ struct PackageIndex {
     std::vector<Package> packages;
     std::vector<std::string> left;   // what this program cannot use, and why
 };
+// An index names the stores its later files lie in, "stores": {"parker": "https://…/"}; a file says "store" and
+// is there under "<package>/<its path without models/>". A store is https or a place beside the index.
 // Nothing, with 'error', for a text that is no index or one of a later format. A package whose names or
 // files could lead out of its folder, or that says no checksum, is left out.
 std::optional<PackageIndex> readPackageIndex(const std::string& text, std::string* error = nullptr);
@@ -68,7 +73,8 @@ public:
     PackageInstall(const PackageInstall&) = delete;
     PackageInstall& operator=(const PackageInstall&) = delete;
     // The files still to come: those of the installed version that are the same are taken from there.
-    std::vector<PackageFile> missing() const;
+    // With 'every' those too that come only when they are looked at.
+    std::vector<PackageFile> missing(bool every = false) const;
     // False, with 'error', when the bytes are not that file.
     bool take(const std::string& path, const std::string& bytes, std::string* error = nullptr);
     bool finish(std::string* error = nullptr);
